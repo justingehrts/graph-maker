@@ -340,3 +340,19 @@ def test_white_text_color_is_replaced_with_navy(monkeypatch):
     charts.render(pd.DataFrame(), s, "#FFFFFF")
     charts.render(pd.DataFrame(), s, "#022E67")
     assert seen == ["#022E67", "#022E67"]
+
+
+@pytest.mark.parametrize("orient", ["Horizontal", "Vertical"])
+@pytest.mark.parametrize("labels", ["None", "Ends", "Length"])
+def test_range_bars_track(monkeypatch, orient, labels):
+    """A track is one full-scale bar behind each row (January to December for dates), under the range bars."""
+    df = dio.sample_data("Range Bars").tail(4)
+    kw = dict(value_kind="Date", rg_orient=orient, rg_labels=labels, rg_last_n=4)
+    plain = drawn_axes(monkeypatch, "Range Bars", df, rg_track=False, **kw)
+    ax = drawn_axes(monkeypatch, "Range Bars", df, rg_track=True, **kw)
+    assert len(ax.patches) == len(plain.patches) + 4
+    track = [p for p in ax.patches if matplotlib.colors.to_hex(p.get_facecolor()).upper() == "#285DA3"]
+    assert len(track) == 4
+    lo, hi = sorted(ax.get_ylim() if orient == "Vertical" else ax.get_xlim())
+    assert lo <= 1 and hi >= 365  # The whole year
+    assert all(p.get_zorder() < 2 for p in track)  # Under the range bars
