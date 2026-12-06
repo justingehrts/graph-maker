@@ -48,7 +48,7 @@ state_defaults = {
     'yr_avg_color': '#022E67', 'yr_avg_label': False, 'yr_trend': False, 'yr_trend_color': '#FFD633',
     'yr_callout': False, 'yr_orient': "Vertical",
     # Range Bars (floating bars, IEM #10 style)
-    'rg_orient': "Horizontal", 'rg_color': '#2ECC71', 'rg_hl_color': '#59C8FF', 'rg_highlight': "",
+    'rg_orient': "Horizontal", 'rg_color': '#022E67', 'rg_hl_color': '#59C8FF', 'rg_highlight': "",
     'rg_labels': "None", 'rg_avg_lines': True, 'rg_avg_color': '#022E67', 'rg_last_n': 30, 'rg_callout': False,
     'rg_track': False, 'rg_track_color': '#59C8FF', 'rg_track_alpha': 0.3, 'rg_label_pos': "On the line",
     'bar_orient': "Vertical",
