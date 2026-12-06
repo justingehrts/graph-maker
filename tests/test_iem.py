@@ -248,3 +248,24 @@ def test_autoplot_sday_is_the_day_of_the_month(monkeypatch):
 ])
 def test_sday_labels(raw, labels):
     assert iem.sday_labels(pd.Series(raw)).tolist() == labels
+
+
+def test_monthly_ranges(daily):
+    """Each month's least and most, its normal, and the last years as dots, from the same yearly totals as the ranking."""
+    df, info = iem.monthly_ranges(daily, "snow", [12, 1, 2], n_dots=3, normal_years=(1991, 2020))
+    assert df["Label"].tolist() == ["Dec.", "Jan.", "Feb."]
+    assert (df["Start"] <= df["Normal"]).all() and (df["Normal"] <= df["End"]).all()
+    assert (df["Start"] <= df[["Dot 1", "Dot 2", "Dot 3"]].min(axis=1)).all()
+    assert (df[["Dot 1", "Dot 2", "Dot 3"]].max(axis=1) <= df["End"]).all()
+    assert len(info["dot_years"]) == 3 and info["dot_years"] == sorted(info["dot_years"])
+    dec, _ = iem.yearly_values(daily, "Total snowfall", (12, 1), (12, 31), 3)  # Same totals as the Year Ranking chart
+    assert df.loc[0, "End"] == dec["Value"].max() and df.loc[0, "Start"] == dec["Value"].min()
+    year = str(info["dot_years"][-1])
+    assert df.loc[0, "Dot 3"] == dec.loc[dec["Year"] == year, "Value"].iloc[0]
+    assert "Dot 4" not in df and len(iem.monthly_ranges(daily, "snow", [12], n_dots=0)[0].columns) == 4
+
+
+def test_monthly_ranges_use_official_normals(daily):
+    ncei = pd.DataFrame({"snow": 0.25}, index=[f"12{d:02d}" for d in range(1, 32)])
+    df, _ = iem.monthly_ranges(daily, "snow", [12], n_dots=1, ncei=ncei)
+    assert df.loc[0, "Normal"] == 7.8  # 31 days x 0.25

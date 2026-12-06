@@ -494,3 +494,23 @@ def test_climo_band_name():
     assert "★ Climo Band" in options and "★ Record Band" not in options
     at = new(chart_type="Record & Normal Band")  # The saved name inside projects is unchanged
     assert any(m.value.startswith("Daily climatology:") for m in at.caption) and problems(at) == []
+
+
+def test_range_bars_monthly_totals_from_station_data(monkeypatch):
+    columbus = pd.DataFrame({"id": ["CMHthr"], "name": ["Columbus Area"], "county": [""], "begin": [1878],
+                             "label": ["Columbus Area (CMHthr) · since 1878"]})
+    monkeypatch.setattr(acis, "fetch_stations", lambda state: columbus)
+    at = new(chart_type="Range Bars", rg_source="Monthly totals")
+    widget(at, "button", "📥 Use this station data").click().run()
+    assert problems(at) == []
+    df = at.session_state.datasets["Range Bars"]
+    assert df["Label"].tolist() == ["Dec.", "Jan.", "Feb."] and at.session_state.value_kind == "Number"
+    assert df["Normal"].notna().all() and df[[f"Dot {i}" for i in range(1, 6)]].notna().any().all()
+    assert len(at.session_state.rg_dot_years.split(",")) == 5 and at.session_state.num_suffix == '"'
+    assert "snowfall by month" in at.session_state.source_notes["Range Bars"]
+    widget(at, "checkbox", "Normal tick").set_value(False).run()
+    widget(at, "radio", "Dot colors").set_value("Each year").run()
+    assert problems(at) == [] and at.session_state.rg_dot_mode == "Each year"
+    widget(at, "selectbox", "Months").set_value("One month").run()
+    widget(at, "button", "📥 Use this station data").click().run()
+    assert at.session_state.datasets["Range Bars"]["Label"].tolist() == ["Dec."] and problems(at) == []

@@ -51,6 +51,9 @@ state_defaults = {
     'rg_orient': "Horizontal", 'rg_color': '#022E67', 'rg_hl_color': '#59C8FF', 'rg_highlight': "",
     'rg_labels': "None", 'rg_avg_lines': True, 'rg_avg_color': '#022E67', 'rg_last_n': 30, 'rg_callout': False,
     'rg_track': False, 'rg_track_color': '#59C8FF', 'rg_track_alpha': 0.3, 'rg_label_pos': "On the line",
+    'rg_normal': True, 'rg_normal_color': '#FFD633', 'rg_normal_label': True, 'rg_dot_mode': "One color",
+    'rg_dot_color': '#59C8FF', 'rg_dot_labels': "Latest", 'rg_dot_years': "",
+    'rg_source': "Freeze seasons", 'rg_mmissing': 3, 'rg_mvar': "Snowfall", 'rg_mperiod': "Winter (Dec, Jan, Feb)", 'rg_mmonth': "December", 'rg_ndots': 5,
     'bar_orient': "Vertical",
 }
 
@@ -69,6 +72,9 @@ NORMAL_PERIODS = {"NCEI 1991–2020": "ncei", "Full record": None}
 STATION_AVG_NOTE = "1991–2020 station averages (not official NCEI normals)"
 SOURCES = {"ACIS": "ACIS, the official NWS source", "IEM": "Iowa Environmental Mesonet (unofficial)"}
 MONTHS = list(month_name)[1:]
+# Month sets for Range Bars' monthly totals (one chart row per month)
+MONTH_SETS = {"Winter (Dec, Jan, Feb)": [12, 1, 2], "Spring (Mar, Apr, May)": [3, 4, 5], "Summer (Jun, Jul, Aug)": [6, 7, 8],
+              "Fall (Sep, Oct, Nov)": [9, 10, 11], "One month": []}
 iem_defaults = {
     'data_source': "ACIS",  # ACIS: official NWS data (as xmACIS / NOWData); IEM is the fallback
     'iem_state': "OH", 'iem_station': "CMHthr",  # Columbus Area, the home station
@@ -99,7 +105,7 @@ if 'table_kinds' not in st.session_state:
     st.session_state.table_kinds = {"Range Bars": "Date"}  # Whether each layout's table holds numbers or dates
 
 # Allowed values for every widget-bound setting; shared by the widgets and project loading
-LINE_COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'rt_obs_color', 'rt_norm_color', 'rt_high_color', 'rt_low_color', 'rb_bar_color', 'rb_high_color', 'rb_low_color', 'rb_rec_high_line', 'rb_rec_low_line', 'rb_mark_color', 'yr_color', 'yr_hl_color', 'yr_avg_color', 'yr_trend_color', 'rg_color', 'rg_hl_color', 'rg_avg_color', 'rg_track_color']
+LINE_COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'rt_obs_color', 'rt_norm_color', 'rt_high_color', 'rt_low_color', 'rb_bar_color', 'rb_high_color', 'rb_low_color', 'rb_rec_high_line', 'rb_rec_low_line', 'rb_mark_color', 'yr_color', 'yr_hl_color', 'yr_avg_color', 'yr_trend_color', 'rg_color', 'rg_hl_color', 'rg_avg_color', 'rg_track_color', 'rg_normal_color', 'rg_dot_color']
 # Which colors each restricted setting may use; other color settings (shaded bands) are free for now
 BAR_COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'yr_color', 'yr_hl_color', 'rg_color', 'rg_hl_color']  # Can be gradients
 PALETTE_SETS = {**{k: BAR_PALETTE if k in BAR_COLOR_KEYS else CHART_PALETTE for k in LINE_COLOR_KEYS}, 'grid_color': GRID_PALETTE}
@@ -113,20 +119,23 @@ CHOICES = {'chart_type': dio.CHART_TYPES, 'marker_symbol': MARKER_SYMBOLS,
            'yr_order': ["Sorted", "By year"], 'yr_rank_dir': ["Highest", "Lowest"], 'yr_style': ["Bars", "Dots", "Line"],
            'bar_orient': ["Vertical", "Horizontal"], 'yr_orient': ["Vertical", "Horizontal"],
            'rg_orient': ["Horizontal", "Vertical"], 'rg_labels': ["None", "Ends", "Length"], 'rg_label_pos': ["On the line", "Above the bar"],
+           'rg_dot_mode': ["One color", "Each year"], 'rg_dot_labels': ["None", "Latest", "All"],
+           'rg_source': ["Freeze seasons", "Monthly totals"], 'rg_mvar': ["Snowfall", "Rain"],
+           'rg_mperiod': list(MONTH_SETS), 'rg_mmonth': MONTHS,
            'value_pos': ["End", "Inside"]}
 RANGES = {
     'width': (100, 7680), 'height': (100, 7680), 'x_sz': (10, 100), 'y_sz': (10, 100),
     'value_sz': (5, 80), 'line_width': (1, 25), 'marker_size': (1, 50), 'x_rot': (-90, 90),
     'bar_gap': (0.0, 0.9), 'y_step': (0.01, 1e9), 'grid_alpha': (0.0, 1.0), 'grid_width': (0.5, 8.0),
     'rt_fill_alpha': (0.0, 1.0), 'rt_env_alpha': (0.0, 1.0), 'rb_band_alpha': (0.0, 1.0), 'yr_top_n': (0, 500),
-    'rg_last_n': (0, 500), 'rg_track_alpha': (0.1, 1.0),
+    'rg_last_n': (0, 500), 'rg_track_alpha': (0.1, 1.0), 'rg_ndots': (0, 5),
 }
 COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'grid_color', 'rt_obs_color', 'rt_norm_color',
               'rt_env_color', 'rt_high_color', 'rt_low_color', 'rt_surplus_color', 'rt_deficit_color',
               'rb_bar_color', 'rb_high_color', 'rb_low_color', 'rb_normal_color', 'rb_rec_high_color',
               'rb_rec_low_color', 'rb_record_color', 'rb_rec_high_line', 'rb_rec_low_line', 'rb_mark_color',
-              'yr_color', 'yr_hl_color', 'yr_avg_color', 'yr_trend_color', 'rg_color', 'rg_hl_color', 'rg_avg_color', 'rg_track_color']
-TEXT_KEYS = {'num_prefix': 8, 'num_suffix': 8, 'yr_word': 20, 'yr_highlight': 12, 'rg_highlight': 40}  # Free-text settings and their max length
+              'yr_color', 'yr_hl_color', 'yr_avg_color', 'yr_trend_color', 'rg_color', 'rg_hl_color', 'rg_avg_color', 'rg_track_color', 'rg_normal_color', 'rg_dot_color']
+TEXT_KEYS = {'num_prefix': 8, 'num_suffix': 8, 'yr_word': 20, 'yr_highlight': 12, 'rg_highlight': 40, 'rg_dot_years': 60}  # Free-text settings and their max length
 
 def sanitize_setting(key, val):
     """Return a value safe to put into the widget for `key`, or None if it can't be used."""
@@ -441,6 +450,22 @@ def build_from_iem(daily, station_label, ncei_id="", use_station_avgs=False):
             notes = [f"{missing} days with missing temperatures"] if missing else []
             shown = "–".join(sorted({str(start.year), str(end.year)}))
             note = f"{src} · {station_label} · records {span}, not counting {shown} · {normals}"
+        elif ct == "Range Bars" and ss.rg_source == "Monthly totals":
+            var = "snow" if ss.rg_mvar == "Snowfall" else "precip"
+            months = [MONTHS.index(ss.rg_mmonth) + 1] if ss.rg_mperiod == "One month" else MONTH_SETS[ss.rg_mperiod]
+            df, info = iem.monthly_ranges(daily, var, months, int(ss.rg_ndots), int(ss.rg_mmissing), normal_years,
+                                          ncei=ncei)
+            if df.empty:
+                st.error("No complete months to show for that choice.")
+                return
+            unit_defaults(var)
+            ss.y_start_zero = True
+            ss.rg_highlight = ""
+            ss.rg_dot_years = ", ".join(map(str, info['dot_years']))
+            ss.rg_labels = "Ends" if ss.rg_labels == "None" else ss.rg_labels
+            notes = []
+            note = (f"{src} · {station_label} · {ss.rg_mvar.lower()} by month, least and most of {span} · "
+                    f"dots: {ss.rg_dot_years or 'none'} · normal: {normals}")
         elif ct == "Range Bars":
             thr = float(ss.rg_threshold)
             # A low equal to the threshold counts (32° is a freeze), as the NWS defines it
@@ -589,13 +614,27 @@ if is_preset:
                 st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True,
                          help="IEM's #113 plot uses averages over the full record; pick Full record to match it.")
             elif ct == "Range Bars":
-                c1, c2 = st.columns(2)
-                c1.number_input("Freeze threshold (°F)", -40.0, 60.0, step=1.0, key='rg_threshold',
-                                help="32° for a freeze, 28° for a hard freeze. Lows at the threshold count.")
-                c2.number_input("Leave out years missing more than this many lows", 0, 90, key='rg_max_missing')
-                st.caption("Builds the growing season for every year: the last spring low (Jan–Jun) and the first fall "
-                           "low (Jul–Dec) at or below the threshold, e.g. 32° and below. Pick how many years to show "
-                           "under ★ Preset Options.")
+                st.radio("Build", CHOICES['rg_source'], key='rg_source', horizontal=True,
+                         help="Freeze seasons: first and last freeze dates each year. Monthly totals: each month's "
+                              "least and most rain or snow, with the normal and recent years marked.")
+                if ss.rg_source == "Monthly totals":
+                    c1, c2, c3 = st.columns(3)
+                    c1.selectbox("Variable", CHOICES['rg_mvar'], key='rg_mvar')
+                    c2.selectbox("Months", CHOICES['rg_mperiod'], key='rg_mperiod')
+                    if ss.rg_mperiod == "One month": c3.selectbox("Month", MONTHS, key='rg_mmonth')
+                    c4, c5 = st.columns(2)
+                    c4.number_input("Recent years to mark with dots (0–5)", *RANGES['rg_ndots'], key='rg_ndots')
+                    c5.number_input("Leave out years missing more than this many days", 0, 31, key='rg_mmissing')
+                    st.caption("Each bar runs from the least to the most the month has ever totaled at this station; the "
+                               "tick is the normal and the dots are the most recent years that have the month complete.")
+                else:
+                    c1, c2 = st.columns(2)
+                    c1.number_input("Freeze threshold (°F)", -40.0, 60.0, step=1.0, key='rg_threshold',
+                                    help="32° for a freeze, 28° for a hard freeze. Lows at the threshold count.")
+                    c2.number_input("Leave out years missing more than this many lows", 0, 90, key='rg_max_missing')
+                    st.caption("Builds the growing season for every year: the last spring low (Jan–Jun) and the first fall "
+                               "low (Jul–Dec) at or below the threshold, e.g. 32° and below. Pick how many years to show "
+                               "under ★ Preset Options.")
             else:
                 c1, c2, c3 = st.columns(3)
                 c1.selectbox("Variable", list(iem.RANK_VARS), key='yr_var')
@@ -654,7 +693,11 @@ tmpl.download_button("Blank template (CSV)", dio.template_csv(key), file_name=f"
                      mime="text/csv", width="stretch")
 
 show_dates = st.session_state.value_kind == "Date"
-table = st.session_state.datasets[key]
+table = st.session_state.datasets[key].copy()
+for col, _ in dio.SCHEMAS[key]:
+    if col not in table.columns: table[col] = float("nan")  # Tables stored before a layout gained optional columns
+# Optional Range Bars columns (Normal, Dot 1-5) only show once they hold something
+shown_cols = [c for c in dio.columns(key) if key != "Range Bars" or dio.columns(key).index(c) < dio.REQUIRED[key] or table[c].notna().any()]
 column_config = {}
 for col, kind in dio.SCHEMAS[key]:
     if kind == "num" and show_dates:
@@ -668,7 +711,8 @@ for col, kind in dio.SCHEMAS[key]:
 # The stored table is only the starting data; the editor keeps the edits itself, so its output is never fed back in
 df_input = st.data_editor(
     table, num_rows="dynamic", width="stretch", hide_index=is_preset,
-    key=f"editor_{key}_{st.session_state.editor_keys[key]}_{st.session_state.value_kind}", column_config=column_config)
+    key=f"editor_{key}_{st.session_state.editor_keys[key]}_{st.session_state.value_kind}", column_config=column_config,
+    column_order=shown_cols)
 df_clean, _ = dio.normalize(df_input, key)
 st.session_state._current_table = (key, df_clean)
 
@@ -845,6 +889,20 @@ with st.sidebar:
                 if st.session_state.rg_track:
                     palette_chiclets("Track color", 'rg_track_color')
                     st.slider("Track opacity", *RANGES['rg_track_alpha'], key='rg_track_alpha')
+                has_normal = "Normal" in df_clean and df_clean["Normal"].notna().any()
+                has_dots = any(c.startswith("Dot ") and df_clean[c].notna().any() for c in df_clean.columns)
+                if has_normal:
+                    st.checkbox("Normal tick", key='rg_normal')
+                    if st.session_state.rg_normal:
+                        palette_chiclets("Tick color", 'rg_normal_color')
+                        st.checkbox("Label the tick (Normal 5.1\")", key='rg_normal_label')
+                if has_dots:
+                    st.radio("Dot colors", CHOICES['rg_dot_mode'], key='rg_dot_mode', horizontal=True,
+                             help="One color for every dot, or a different color for each year.")
+                    if st.session_state.rg_dot_mode == "One color": palette_chiclets("Dot color", 'rg_dot_color')
+                    st.radio("Label the dots with their year", CHOICES['rg_dot_labels'], key='rg_dot_labels', horizontal=True)
+                    st.text_input("Dot years (oldest first, separated by commas)", key='rg_dot_years',
+                                  help="Filled in from the station data; type your own to relabel the dots.")
                 st.checkbox("Average start and end lines", key='rg_avg_lines')
                 if st.session_state.rg_avg_lines: palette_chiclets("Average line color", 'rg_avg_color')
                 st.checkbox("Call-out on chart (e.g. 198 days)", key='rg_callout')

@@ -356,3 +356,20 @@ def test_range_bars_track(monkeypatch, orient, labels):
     lo, hi = sorted(ax.get_ylim() if orient == "Vertical" else ax.get_xlim())
     assert lo <= 1 and hi >= 365  # The whole year
     assert all(p.get_zorder() < 2 for p in track)  # Under the range bars
+
+
+@pytest.mark.parametrize("orient", ["Horizontal", "Vertical"])
+@pytest.mark.parametrize("mode", ["One color", "Each year"])
+def test_range_bars_normal_tick_and_dots(monkeypatch, orient, mode):
+    df = pd.DataFrame({"Label": ["Dec.", "Jan."], "Start": [0.0, 0.5], "End": [26.0, 19.0], "Normal": [7.6, 7.0],
+                       "Dot 1": [0.4, 12.5], "Dot 2": [10.3, 10.0], "Dot 3": [None, 13.5]})
+    kw = dict(value_kind="Number", rg_orient=orient, rg_dot_mode=mode, rg_dot_years="2022, 2023, 2024", rg_labels="None")
+    plain = drawn_axes(monkeypatch, "Range Bars", df[["Label", "Start", "End"]], **kw)
+    ax = drawn_axes(monkeypatch, "Range Bars", df, rg_dot_labels="All", **kw)
+    assert len(ax.lines) == len(plain.lines) + 2  # One tick per row
+    dots = [c for c in ax.collections if c.get_offsets().shape[0] and c.get_zorder() == 5]
+    assert sum(c.get_offsets().shape[0] for c in dots) == 5  # Blanks leave no dot
+    assert len({tuple(c.get_facecolor()[0]) for c in dots}) == (3 if mode == "Each year" else 1)
+    assert {t.get_text() for t in ax.texts} >= {"Normal 7.6", "Normal 7", "2022", "2023", "2024"}
+    off = drawn_axes(monkeypatch, "Range Bars", df, rg_normal=False, rg_dot_labels="None", **kw)
+    assert len(off.lines) == len(plain.lines) and not [t for t in off.texts if t.get_text().startswith("Normal")]

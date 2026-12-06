@@ -2,6 +2,7 @@
 
 Plain pandas + requests (no Streamlit), so everything here can be tested directly.
 """
+import calendar
 import io
 import re
 from datetime import date, timedelta
@@ -414,3 +415,41 @@ def fetch_autoplot_csv(csv_url):
     if "sday" in df.columns:
         df["sday"] = sday_labels(df["sday"])
     return df
+
+
+# --- Monthly totals: least to most, the normal, and recent years ---
+
+def monthly_ranges(daily, var, months, n_dots=5, max_missing=3, normal_years=(1991, 2020), ncei=None):
+    """One row per calendar month: the least and most of `var` ('precip' or 'snow') the month has ever totaled, its
+    normal, and the totals of the last `n_dots` years.
+
+    Returns (DataFrame[Label, Start, End, Normal, Dot 1..Dot n], info). The normal is the sum of the official daily
+    NCEI normals when `ncei` is given, else the average monthly total over `normal_years` (None = the full record).
+    Years missing more than `max_missing` days of the month, or not finished yet, are left out. The dots are the last
+    `n_dots` years that every chosen month has, oldest first; info["dot_years"] lists them.
+    """
+    rank_var = "Total snowfall" if var == "snow" else "Total precipitation"
+    digits = 2 if var == "precip" else 1
+    per_month = {}
+    for m in months:
+        last = 28 if m == 2 else calendar.monthrange(2001, m)[1]  # Feb 29 is left out so every year has the same days
+        table, info = yearly_values(daily, rank_var, (m, 1), (m, last), max_missing)
+        per_month[m] = table.assign(Year=table["Year"].astype(int)).set_index("Year")["Value"]
+    common = sorted(set.intersection(*(set(s.index) for s in per_month.values()))) if per_month else []
+    dot_years = common[-n_dots:] if n_dots else []
+    rows = []
+    for m, totals in per_month.items():
+        if totals.empty:
+            continue
+        if ncei is not None:
+            keys = [f"{m:02d}{d:02d}" for d in range(1, calendar.monthrange(2001, m)[1] + 1)]
+            normal = float(ncei[var].reindex(keys).fillna(0).sum())
+        else:
+            window = totals if normal_years is None else totals[(totals.index >= normal_years[0]) & (totals.index <= normal_years[1])]
+            normal = float(window.mean()) if len(window) else float("nan")
+        row = {"Label": calendar.month_abbr[m] + ".", "Start": round(float(totals.min()), digits),
+               "End": round(float(totals.max()), digits), "Normal": round(normal, digits)}
+        for k, y in enumerate(dot_years, 1):
+            row[f"Dot {k}"] = round(float(totals[y]), digits) if y in totals.index else float("nan")
+        rows.append(row)
+    return pd.DataFrame(rows), {"dot_years": dot_years, "years": {m: len(s) for m, s in per_month.items()}}

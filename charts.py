@@ -37,6 +37,8 @@ FONT_FILES = {"data": "proximanova-extrabold.ttf", "label": "proximanova-semibol
 # Axis text is Semibold with bold formatting added, as Max does it: an outline as thick as this fraction of the font
 # size thickens the strokes (sized so Semibold's stems match the Max graphics, a little under real Bold's)
 AXIS_BOLD = 0.02
+# One color per dot when each year gets its own, in the order of the dots (palette colors; Yellow is the normal tick)
+DOT_COLORS = [PALETTE["Highlight Blue"], PALETTE["Green"], PALETTE["Coral"], PALETTE["Gray"], PALETTE["Breaking Red"]]
 FALLBACK_WEIGHTS = {"data": "bold", "label": "bold", "support": "normal"}
 
 
@@ -796,12 +798,14 @@ def render_range_bars(df, s, txt_col):
         pts = (d.loc[open_rows, "Start"], d.index[open_rows])
         ax.scatter(*(pts if horizontal else pts[::-1]), marker="|" if horizontal else "_", s=(s['marker_size'] * 2) ** 2,
                    linewidths=4, color=[solid(c) for c, o in zip(colors, open_rows) if o], zorder=3)
-    values = start + [e for e in end if pd.notna(e)]
+    dots = [c for c in d.columns if c.startswith("Dot ") and d[c].notna().any()]
+    normals = d["Normal"].tolist() if "Normal" in d and d["Normal"].notna().any() else []
+    values = start + [e for e in end if pd.notna(e)] + [n for n in normals if pd.notna(n)]
     lo, hi = (min(values), max(values)) if values else (0.0, 10.0)
     span = (hi - lo) or 10.0
     # Snug like IEM's plots, with room past the ends for labels / call-out when they're on
     room = 0.18 if (s['rg_labels'] != "None" or s['rg_callout']) else 0.04
-    y_lo = lo - span * (room if s['rg_labels'] == "Ends" else 0.04)
+    y_lo = lo - span * (room if s['rg_labels'] == "Ends" and not above else 0.04)
     y_hi = hi + span * room
     if _start_zero(s): y_lo = min(y_lo, 0.0)
     if s['rg_track'] and _is_dates(s):  # The track is the whole year
@@ -835,6 +839,38 @@ def render_range_bars(df, s, txt_col):
                 ax.text(v + side * pad, i, text, ha='left' if side > 0 else 'right', va='center', **kw)
             else:
                 ax.text(i, v + side * pad, text, ha='center', va='bottom' if side > 0 else 'top', **kw)
+    xy = (lambda p, v: (v, p)) if horizontal else (lambda p, v: (p, v))  # (row position, value) -> point
+    if normals and s['rg_normal']:
+        half = thick * 0.75  # The tick reaches a little past the bar
+        for i, n in enumerate(normals):
+            if pd.isna(n): continue
+            (x0, y0), (x1, y1) = xy(i - half, n), xy(i + half, n)
+            ax.plot([x0, x1], [y0, y1], color=s['rg_normal_color'], linewidth=max(2, s['line_width'] * 0.6),
+                    solid_capstyle="butt", zorder=4)
+            if s['rg_normal_label']:
+                text = f"Normal {format_number(n, s)}"
+                if horizontal:
+                    ax.text(n, i - half - 0.03, text, ha='center', va='bottom', **kw)
+                else:
+                    ax.text(i + half + 0.03, n, text, ha='left', va='center', **kw)
+    if dots:
+        years = [y.strip() for y in str(s['rg_dot_years']).split(",")]
+        for k, col in enumerate(dots):
+            color = DOT_COLORS[int(col.split()[1]) - 1] if s['rg_dot_mode'] == "Each year" else s['rg_dot_color']
+            vals = d[col]
+            ok = vals.notna()
+            if not ok.any(): continue
+            x, y = zip(*[xy(i, v) for i, v in zip(d.index[ok], vals[ok])])
+            ax.scatter(x, y, s=(s['marker_size'] * 1.8) ** 2, color=solid(color), edgecolors=PALETTE["WI Navy"],
+                       linewidths=2, zorder=5)
+            idx = int(col.split()[1]) - 1
+            label = years[idx] if idx < len(years) and years[idx] else col
+            if s['rg_dot_labels'] == "All" or (s['rg_dot_labels'] == "Latest" and k == len(dots) - 1):
+                for i, v in zip(d.index[ok], vals[ok]):
+                    if horizontal:
+                        ax.text(v, i + thick / 2 + 0.05, label, ha='center', va='top', **kw)
+                    else:
+                        ax.text(i + thick / 2 + 0.05, v, label, ha='left', va='center', **kw)
     if s['rg_callout'] and hl is not None:
         i = d["Label"].tolist().index(hl)
         if pd.notna(end[i]):

@@ -22,7 +22,9 @@ SCHEMAS = {
                              ("Normal Low", "num"), ("Record High", "num"), ("Record Low", "num")],
     "Year Ranking": [("Year", "text"), ("Value", "num")],
     # Floating bars from Start to End, e.g. last spring to first fall freeze per year (dates or plain numbers)
-    "Range Bars": [("Label", "text"), ("Start", "num"), ("End", "num")],
+    # Optional: a Normal tick, and up to five dots (e.g. recent years) on each bar
+    "Range Bars": [("Label", "text"), ("Start", "num"), ("End", "num"), ("Normal", "num"),
+                   *[(f"Dot {i}", "num") for i in range(1, 6)]],
 }
 
 # How many leading columns of each layout a chart can't do without
@@ -37,7 +39,8 @@ DESCRIPTIONS = {
                             "new records marked (like IEM autoplot #113).",
     "Year Ranking": "Every year on record with one year highlighted and ranked (like IEM autoplots #107 / #189).",
     "Range Bars": "Floating bars from a start to an end, e.g. the growing season (last spring to first fall "
-                  "freeze) each year (like IEM autoplot #10).",
+                  "freeze) each year (like IEM autoplot #10), or each month's least and most snow with the normal "
+                  "and recent years marked.",
 }
 
 
