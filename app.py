@@ -50,7 +50,7 @@ state_defaults = {
     # Range Bars (floating bars, IEM #10 style)
     'rg_orient': "Horizontal", 'rg_color': '#2ECC71', 'rg_hl_color': '#59C8FF', 'rg_highlight': "",
     'rg_labels': "None", 'rg_avg_lines': True, 'rg_avg_color': '#022E67', 'rg_last_n': 30, 'rg_callout': False,
-    'rg_track': False, 'rg_track_color': '#285DA3',
+    'rg_track': False, 'rg_track_color': '#59C8FF', 'rg_track_alpha': 0.3, 'rg_label_pos': "On the line",
     'bar_orient': "Vertical",
 }
 
@@ -112,14 +112,14 @@ CHOICES = {'chart_type': dio.CHART_TYPES, 'marker_symbol': MARKER_SYMBOLS,
            'rb_band_style': ["Layered", "Simple"], 'rb_mark_shape': ["Dot", "Star"],
            'yr_order': ["Sorted", "By year"], 'yr_rank_dir': ["Highest", "Lowest"], 'yr_style': ["Bars", "Dots", "Line"],
            'bar_orient': ["Vertical", "Horizontal"], 'yr_orient': ["Vertical", "Horizontal"],
-           'rg_orient': ["Horizontal", "Vertical"], 'rg_labels': ["None", "Ends", "Length"],
+           'rg_orient': ["Horizontal", "Vertical"], 'rg_labels': ["None", "Ends", "Length"], 'rg_label_pos': ["On the line", "Above the bar"],
            'value_pos': ["End", "Inside"]}
 RANGES = {
     'width': (100, 7680), 'height': (100, 7680), 'x_sz': (10, 100), 'y_sz': (10, 100),
     'value_sz': (5, 80), 'line_width': (1, 25), 'marker_size': (1, 50), 'x_rot': (-90, 90),
     'bar_gap': (0.0, 0.9), 'y_step': (0.01, 1e9), 'grid_alpha': (0.0, 1.0), 'grid_width': (0.5, 8.0),
     'rt_fill_alpha': (0.0, 1.0), 'rt_env_alpha': (0.0, 1.0), 'rb_band_alpha': (0.0, 1.0), 'yr_top_n': (0, 500),
-    'rg_last_n': (0, 500),
+    'rg_last_n': (0, 500), 'rg_track_alpha': (0.1, 1.0),
 }
 COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'grid_color', 'rt_obs_color', 'rt_norm_color',
               'rt_env_color', 'rt_high_color', 'rt_low_color', 'rt_surplus_color', 'rt_deficit_color',
@@ -834,12 +834,17 @@ with st.sidebar:
                                 help="More than about 40 bars get too thin to read on air.")
                 st.radio("Labels on bars", CHOICES['rg_labels'], key='rg_labels', horizontal=True,
                          help='Ends: "Apr 15 · Oct 30". Length: "198 days" (or the difference for numbers).')
+                if st.session_state.rg_labels != "None":
+                    st.radio("Label position", CHOICES['rg_label_pos'], key='rg_label_pos', horizontal=True,
+                             help="Above the bar (beside it for vertical bars) keeps the labels off the bar and track.")
                 palette_chiclets("Bar color", 'rg_color', BAR_PALETTE)
                 palette_chiclets("Highlight color", 'rg_hl_color', BAR_PALETTE)
                 st.checkbox("Track behind the bars", key='rg_track',
                             help="The whole scale as a muted bar behind each row (for dates, January to December), "
                                  "so each range reads as part of the whole.")
-                if st.session_state.rg_track: palette_chiclets("Track color", 'rg_track_color')
+                if st.session_state.rg_track:
+                    palette_chiclets("Track color", 'rg_track_color')
+                    st.slider("Track opacity", *RANGES['rg_track_alpha'], key='rg_track_alpha')
                 st.checkbox("Average start and end lines", key='rg_avg_lines')
                 if st.session_state.rg_avg_lines: palette_chiclets("Average line color", 'rg_avg_color')
                 st.checkbox("Call-out on chart (e.g. 198 days)", key='rg_callout')

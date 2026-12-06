@@ -785,9 +785,9 @@ def render_range_bars(df, s, txt_col):
     start, end = d["Start"].tolist(), d["End"].tolist()
     colors = [s['rg_hl_color'] if l == hl else s['rg_color'] for l in d["Label"]]
     full = d["End"].notna()
-    # With a track the labels go beside the bar, not on the track, so the bars are slimmer to leave room for them
-    on_track = s['rg_track'] and s['rg_labels'] != "None"
-    thick = 0.4 if on_track else 0.7
+    # Labels above the bar (beside it for vertical bars) need room, so those bars are slimmer
+    above = s['rg_label_pos'] == "Above the bar" and s['rg_labels'] != "None"
+    thick = 0.4 if above else 0.7
     if full.any():
         _bar(ax, horizontal, d.index[full], d.loc[full, "End"] - d.loc[full, "Start"],
              [c for c, f in zip(colors, full) if f], thick, base=d.loc[full, "Start"])
@@ -808,7 +808,9 @@ def render_range_bars(df, s, txt_col):
         y_lo, y_hi = min(y_lo, 1.0), max(y_hi, 365.0)
     y_lo, y_hi = _axis_range(y_lo, y_hi, s)
     if s['rg_track'] and len(d):  # The whole scale behind each row, under the bars
-        _bar(ax, horizontal, d.index, [y_hi - y_lo] * len(d), [s['rg_track_color']] * len(d), thick, base=y_lo, zorder=1.5)
+        track = _bar(ax, horizontal, d.index, [y_hi - y_lo] * len(d), [s['rg_track_color']] * len(d), thick, base=y_lo,
+                     zorder=1.5)
+        for p in track.patches: p.set_alpha(s['rg_track_alpha'])
     pad = (y_hi - y_lo) * 0.01
     if s['rg_avg_lines'] and len(d):
         for avg in (np.nanmean(start), np.nanmean([e for e in end if pd.notna(e)] or [np.nan])):
@@ -824,10 +826,10 @@ def render_range_bars(df, s, txt_col):
         else:
             texts = []
         for v, text, side in texts:
-            if on_track and horizontal:  # Above the bar, centered on the end (or the middle of the bar for the length)
+            if above and horizontal:  # Above the bar, centered on the end (or the middle of the bar for the length)
                 mid = (start[i] + end[i]) / 2 if s['rg_labels'] == "Length" else v
                 ax.text(mid, i - thick / 2 - 0.04, text, ha='center', va='bottom', **kw)
-            elif on_track:  # Vertical bars: beside the bar, level with the end
+            elif above:  # Vertical bars: beside the bar, level with the end
                 ax.text(i + thick / 2 + 0.04, v, text, ha='left', va='center', **kw)
             elif horizontal:
                 ax.text(v + side * pad, i, text, ha='left' if side > 0 else 'right', va='center', **kw)
