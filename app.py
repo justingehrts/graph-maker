@@ -10,7 +10,7 @@ import acis
 import charts
 import data_io as dio
 import iem
-from palette import BAR_PALETTE, CHART_PALETTE, GRADIENTS, TEXT_COLORS, GRID_PALETTE, snap_settings
+from palette import BAR_PALETTE, CHART_PALETTE, DOT_PALETTE, GRADIENTS, TEXT_COLORS, GRID_PALETTE, snap_settings
 
 st.set_page_config(page_title="Max Graph Maker", page_icon="📊", layout="wide")
 
@@ -53,6 +53,7 @@ state_defaults = {
     'rg_track': False, 'rg_track_color': '#59C8FF', 'rg_track_alpha': 0.3, 'rg_label_pos': "On the line",
     'rg_normal': True, 'rg_normal_color': '#FFD633', 'rg_normal_label': True, 'rg_dot_mode': "One color",
     'rg_dot_color': '#59C8FF', 'rg_dot_labels': "Latest", 'rg_dot_years': "",
+    'rg_dot_c1': '#59C8FF', 'rg_dot_c2': '#2ECC71', 'rg_dot_c3': '#FF6B6B', 'rg_dot_c4': '#A3BCC6', 'rg_dot_c5': '#D71B32',
     'rg_source': "Freeze seasons", 'rg_mmissing': 3, 'rg_mvar': "Snowfall", 'rg_mperiod': "Winter (Dec, Jan, Feb)", 'rg_mmonth': "December", 'rg_ndots': 5,
     'bar_orient': "Vertical",
 }
@@ -105,10 +106,12 @@ if 'table_kinds' not in st.session_state:
     st.session_state.table_kinds = {"Range Bars": "Date"}  # Whether each layout's table holds numbers or dates
 
 # Allowed values for every widget-bound setting; shared by the widgets and project loading
-LINE_COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'rt_obs_color', 'rt_norm_color', 'rt_high_color', 'rt_low_color', 'rb_bar_color', 'rb_high_color', 'rb_low_color', 'rb_rec_high_line', 'rb_rec_low_line', 'rb_mark_color', 'yr_color', 'yr_hl_color', 'yr_avg_color', 'yr_trend_color', 'rg_color', 'rg_hl_color', 'rg_avg_color', 'rg_track_color', 'rg_normal_color', 'rg_dot_color']
+DOT_COLOR_KEYS = ['rg_dot_c1', 'rg_dot_c2', 'rg_dot_c3', 'rg_dot_c4', 'rg_dot_c5']  # May also use related tints and shades
+LINE_COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'rt_obs_color', 'rt_norm_color', 'rt_high_color', 'rt_low_color', 'rb_bar_color', 'rb_high_color', 'rb_low_color', 'rb_rec_high_line', 'rb_rec_low_line', 'rb_mark_color', 'yr_color', 'yr_hl_color', 'yr_avg_color', 'yr_trend_color', 'rg_color', 'rg_hl_color', 'rg_avg_color', 'rg_track_color', 'rg_normal_color', 'rg_dot_color', *DOT_COLOR_KEYS]
 # Which colors each restricted setting may use; other color settings (shaded bands) are free for now
 BAR_COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'yr_color', 'yr_hl_color', 'rg_color', 'rg_hl_color']  # Can be gradients
-PALETTE_SETS = {**{k: BAR_PALETTE if k in BAR_COLOR_KEYS else CHART_PALETTE for k in LINE_COLOR_KEYS}, 'grid_color': GRID_PALETTE}
+PALETTE_SETS = {**{k: BAR_PALETTE if k in BAR_COLOR_KEYS else CHART_PALETTE for k in LINE_COLOR_KEYS}, 'grid_color': GRID_PALETTE,
+                **{k: DOT_PALETTE for k in [*DOT_COLOR_KEYS, 'rg_dot_color']}}
 MARKER_SYMBOLS = list(charts.MARKERS)
 GRID_STYLES = charts.GRID_STYLES
 CHOICES = {'chart_type': dio.CHART_TYPES, 'marker_symbol': MARKER_SYMBOLS,
@@ -134,7 +137,7 @@ COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'grid_color', 'rt_obs_col
               'rt_env_color', 'rt_high_color', 'rt_low_color', 'rt_surplus_color', 'rt_deficit_color',
               'rb_bar_color', 'rb_high_color', 'rb_low_color', 'rb_normal_color', 'rb_rec_high_color',
               'rb_rec_low_color', 'rb_record_color', 'rb_rec_high_line', 'rb_rec_low_line', 'rb_mark_color',
-              'yr_color', 'yr_hl_color', 'yr_avg_color', 'yr_trend_color', 'rg_color', 'rg_hl_color', 'rg_avg_color', 'rg_track_color', 'rg_normal_color', 'rg_dot_color']
+              'yr_color', 'yr_hl_color', 'yr_avg_color', 'yr_trend_color', 'rg_color', 'rg_hl_color', 'rg_avg_color', 'rg_track_color', 'rg_normal_color', 'rg_dot_color', *DOT_COLOR_KEYS]
 TEXT_KEYS = {'num_prefix': 8, 'num_suffix': 8, 'yr_word': 20, 'yr_highlight': 12, 'rg_highlight': 40, 'rg_dot_years': 60}  # Free-text settings and their max length
 
 def sanitize_setting(key, val):
@@ -899,7 +902,14 @@ with st.sidebar:
                 if has_dots:
                     st.radio("Dot colors", CHOICES['rg_dot_mode'], key='rg_dot_mode', horizontal=True,
                              help="One color for every dot, or a different color for each year.")
-                    if st.session_state.rg_dot_mode == "One color": palette_chiclets("Dot color", 'rg_dot_color')
+                    if st.session_state.rg_dot_mode == "One color":
+                        palette_chiclets("Dot color", 'rg_dot_color', DOT_PALETTE)
+                    else:
+                        years = [y.strip() for y in st.session_state.rg_dot_years.split(",")]
+                        for n in range(1, 6):
+                            if f"Dot {n}" in df_clean and df_clean[f"Dot {n}"].notna().any():
+                                year = years[n - 1] if n - 1 < len(years) and years[n - 1] else f"dot {n}"
+                                palette_chiclets(f"Color for {year}", f"rg_dot_c{n}", DOT_PALETTE)
                     st.radio("Label the dots with their year", CHOICES['rg_dot_labels'], key='rg_dot_labels', horizontal=True)
                     st.text_input("Dot years (oldest first, separated by commas)", key='rg_dot_years',
                                   help="Filled in from the station data; type your own to relabel the dots.")

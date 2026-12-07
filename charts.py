@@ -37,8 +37,6 @@ FONT_FILES = {"data": "proximanova-extrabold.ttf", "label": "proximanova-semibol
 # Axis text is Semibold with bold formatting added, as Max does it: an outline as thick as this fraction of the font
 # size thickens the strokes (sized so Semibold's stems match the Max graphics, a little under real Bold's)
 AXIS_BOLD = 0.02
-# One color per dot when each year gets its own, in the order of the dots (palette colors; Yellow is the normal tick)
-DOT_COLORS = [PALETTE["Highlight Blue"], PALETTE["Green"], PALETTE["Coral"], PALETTE["Gray"], PALETTE["Breaking Red"]]
 FALLBACK_WEIGHTS = {"data": "bold", "label": "bold", "support": "normal"}
 
 
@@ -856,7 +854,7 @@ def render_range_bars(df, s, txt_col):
     if dots:
         years = [y.strip() for y in str(s['rg_dot_years']).split(",")]
         for k, col in enumerate(dots):
-            color = DOT_COLORS[int(col.split()[1]) - 1] if s['rg_dot_mode'] == "Each year" else s['rg_dot_color']
+            color = s[f"rg_dot_c{col.split()[1]}"] if s['rg_dot_mode'] == "Each year" else s['rg_dot_color']
             vals = d[col]
             ok = vals.notna()
             if not ok.any(): continue

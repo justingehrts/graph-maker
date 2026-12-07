@@ -514,3 +514,18 @@ def test_range_bars_monthly_totals_from_station_data(monkeypatch):
     widget(at, "selectbox", "Months").set_value("One month").run()
     widget(at, "button", "📥 Use this station data").click().run()
     assert at.session_state.datasets["Range Bars"]["Label"].tolist() == ["Dec."] and problems(at) == []
+
+
+def test_range_bars_each_year_dot_colors(monkeypatch):
+    from palette import RELATED_COLORS
+    columbus = pd.DataFrame({"id": ["CMHthr"], "name": ["Columbus Area"], "county": [""], "begin": [1878],
+                             "label": ["Columbus Area (CMHthr) · since 1878"]})
+    monkeypatch.setattr(acis, "fetch_stations", lambda state: columbus)
+    at = new(chart_type="Range Bars", rg_source="Monthly totals")
+    widget(at, "button", "📥 Use this station data").click().run()
+    widget(at, "radio", "Dot colors").set_value("Each year").run()
+    year = at.session_state.rg_dot_years.split(",")[-1].strip()
+    chips = [b for b in at.button if b.key and b.key.startswith("chip_rg_dot_c5_")]
+    assert len(chips) == len(PALETTE) + 14 and any(RELATED_COLORS["Green (light)"] in b.help for b in chips)  # Palette plus related colors
+    next(b for b in chips if RELATED_COLORS["Green (light)"] in b.help).click().run()
+    assert at.session_state.rg_dot_c5 == RELATED_COLORS["Green (light)"] and problems(at) == []

@@ -13,6 +13,20 @@ GRADIENTS = {"Navy Gradient": "#045EA8-#022E67", "Highlight Blue Gradient": "#59
              "Red Gradient": "#D71B32-#8D181F"}
 CHART_PALETTE = {n: h for n, h in PALETTE.items() if n != "White"}  # Bars and lines: White vanishes on Max's white
 BAR_PALETTE = {**CHART_PALETTE, **GRADIENTS}
+
+
+def _mix(color, other, amount):
+    """`color` moved `amount` (0-1) of the way toward `other`, as a hex."""
+    a, b = [[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in (color, other)]
+    return "#%02X%02X%02X" % tuple(round(x + (y - x) * amount) for x, y in zip(a, b))
+
+
+# Colors related to the palette, for the dots that mark individual years: a lighter tint (toward White) and a deeper
+# shade (toward WI Navy) of each palette color, so several years can be told apart without leaving the family
+RELATED_COLORS = {f"{name} ({kind})": _mix(PALETTE[name], PALETTE[other], amount)
+                  for name in ("Highlight Blue", "Breaking Red", "Blue", "Yellow", "Green", "Coral", "Gray")
+                  for kind, other, amount in (("light", "White", 0.45), ("deep", "WI Navy", 0.3))}
+DOT_PALETTE = {**CHART_PALETTE, **RELATED_COLORS}
 # The palette color that stands in for a gradient where a solid color is needed (lines, dots)
 _GRADIENT_SOLID = {"#045EA8-#022E67": PALETTE["WI Navy"], "#59C8FF-#99DDFF": PALETTE["Highlight Blue"],
                    "#D71B32-#8D181F": PALETTE["Breaking Red"]}
