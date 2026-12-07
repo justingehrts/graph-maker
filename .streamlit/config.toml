@@ -10,3 +10,7 @@ baseFontSize = 14
 baseRadius = "0.6rem"
 borderColor = "#E1E6ED"
 showWidgetBorder = true
+
+[client]
+# Hide the developer menu items (Deploy, Rerun settings) from people using the app
+toolbarMode = "minimal"

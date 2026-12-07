@@ -74,7 +74,7 @@ def test_baseline_has_no_errors_or_warnings():
 def test_every_setting_change_applies_first_time():
     at = new()
     for v in (40, 50, 60):
-        widget(at, "slider", "X Axis Label Size").set_value(v).run()
+        widget(at, "slider", "X axis label size").set_value(v).run()
     assert at.session_state.x_sz == 60
 
 
@@ -90,7 +90,7 @@ def test_canvas_size_presets():
 def test_hidden_controls_keep_their_values():
     at = new()
     set_chart(at, "Line")
-    widget(at, "slider", "Line Thickness").set_value(20).run()
+    widget(at, "slider", "Line thickness").set_value(20).run()
     set_chart(at, "Bar")
     set_chart(at, "Line")
     assert at.session_state.line_width == 20 and problems(at) == []
@@ -98,7 +98,7 @@ def test_hidden_controls_keep_their_values():
 
 def test_manual_y_interval_guard():
     at = new()
-    widget(at, "checkbox", "Automatic Y Interval").uncheck().run()
+    widget(at, "checkbox", "Automatic Y interval").uncheck().run()
     widget(at, "number_input", "Y Interval").set_value(0.01).run()
     assert problems(at) == [] and any("too small" in c.value for c in at.caption)
 
@@ -145,7 +145,7 @@ def test_switching_chart_types_keeps_each_table():
 
 def use_station(chart, **choices):
     at = new(chart_type=chart, iem_state="IA", iem_station="IATAME", **choices)
-    widget(at, "button", "📥 Use this station data").click().run()
+    widget(at, "button", "Build from station data").click().run()
     assert problems(at) == []
     return at
 
@@ -218,7 +218,7 @@ def test_missing_ncei_normals_offer_station_averages(monkeypatch):
     monkeypatch.setattr(acis, "fetch_normals", unavailable)
     at = new(chart_type="Running Total vs Normal", iem_state="IA", iem_station="IATAME", rt_year=2025)
     before = at.session_state.datasets["Running Total vs Normal"].copy()
-    widget(at, "button", "📥 Use this station data").click().run()
+    widget(at, "button", "Build from station data").click().run()
     assert problems(at) == [] and any("Couldn't get the NCEI normals" in w.value for w in at.warning)
     assert at.session_state.datasets["Running Total vs Normal"].equals(before)  # Nothing unofficial built
     widget(at, "button", "Use 1991–2020 station averages instead").click().run()
@@ -236,7 +236,7 @@ def test_acis_outage_offers_iem(monkeypatch):
     assert not at.exception and any("Couldn't get data from ACIS" in e.value for e in at.error)
     widget(at, "button", "Use IEM data instead").click().run()
     assert at.session_state.data_source == "IEM" and problems(at) == []
-    widget(at, "button", "📥 Use this station data").click().run()
+    widget(at, "button", "Build from station data").click().run()
     assert at.session_state.source_notes["Running Total vs Normal"].startswith("IEM (unofficial) · ")
     widget(at, "button", "Back to ACIS (official)").click().run()
     assert at.session_state.data_source == "ACIS"
@@ -357,10 +357,10 @@ def test_x_axis_label_choices():
     at.text_area[0].input(XMACIS_LAST).run()
     widget(at, "button", "Use pasted data").click().run()
     for mode in ("Years ending in 0 or 5", "Every label"):
-        widget(at, "selectbox", "X Axis Labels").set_value(mode).run()
+        widget(at, "selectbox", "X axis labels").set_value(mode).run()
         assert problems(at) == []
     set_chart(at, "Year Ranking")
-    widget(at, "selectbox", "X Axis Labels").set_value("Years ending in 0").run()
+    widget(at, "selectbox", "X axis labels").set_value("Years ending in 0").run()
     assert problems(at) == []
 
 
@@ -369,7 +369,7 @@ def test_range_bars_from_columbus_station_data(monkeypatch):
                              "label": ["Columbus Area (CMHthr) · since 1878"]})
     monkeypatch.setattr(acis, "fetch_stations", lambda state: columbus)
     at = new(chart_type="Range Bars")  # Columbus Area is the default station
-    widget(at, "button", "📥 Use this station data").click().run()
+    widget(at, "button", "Build from station data").click().run()
     assert problems(at) == []
     df = at.session_state.datasets["Range Bars"]
     assert len(df) > 100 and at.session_state.value_kind == "Date"
@@ -519,7 +519,7 @@ def test_range_bars_monthly_totals_from_station_data(monkeypatch):
                              "label": ["Columbus Area (CMHthr) · since 1878"]})
     monkeypatch.setattr(acis, "fetch_stations", lambda state: columbus)
     at = new(chart_type="Range Bars", rg_source="Monthly totals")
-    widget(at, "button", "📥 Use this station data").click().run()
+    widget(at, "button", "Build from station data").click().run()
     assert problems(at) == []
     df = at.session_state.datasets["Range Bars"]
     assert df["Label"].tolist() == ["Dec.", "Jan.", "Feb."] and at.session_state.value_kind == "Number"
@@ -530,7 +530,7 @@ def test_range_bars_monthly_totals_from_station_data(monkeypatch):
     widget(at, "radio", "Dot colors").set_value("Each year").run()
     assert problems(at) == [] and at.session_state.rg_dot_mode == "Each year"
     widget(at, "selectbox", "Months").set_value("One month").run()
-    widget(at, "button", "📥 Use this station data").click().run()
+    widget(at, "button", "Build from station data").click().run()
     assert at.session_state.datasets["Range Bars"]["Label"].tolist() == ["Dec."] and problems(at) == []
 
 
@@ -540,7 +540,7 @@ def test_range_bars_each_year_dot_colors(monkeypatch):
                              "label": ["Columbus Area (CMHthr) · since 1878"]})
     monkeypatch.setattr(acis, "fetch_stations", lambda state: columbus)
     at = new(chart_type="Range Bars", rg_source="Monthly totals")
-    widget(at, "button", "📥 Use this station data").click().run()
+    widget(at, "button", "Build from station data").click().run()
     widget(at, "radio", "Dot colors").set_value("Each year").run()
     year = at.session_state.rg_dot_years.split(",")[-1].strip()
     chips = [b for b in at.button if b.key and b.key.startswith("chip_rg_dot_c5_")]
@@ -554,7 +554,7 @@ def test_range_bars_key_is_on_screen_not_in_the_png(monkeypatch):
                              "label": ["Columbus Area (CMHthr) · since 1878"]})
     monkeypatch.setattr(acis, "fetch_stations", lambda state: columbus)
     at = new(chart_type="Range Bars", rg_source="Monthly totals")
-    widget(at, "button", "📥 Use this station data").click().run()
+    widget(at, "button", "Build from station data").click().run()
     key = lambda: next((m.value for m in at.markdown if "(not in the PNG)" in m.value), "")
     years = [y.strip() for y in at.session_state.rg_dot_years.split(",")]
     assert "Normal" in key() and "Recent years: " + ", ".join(years) in key()  # One color: a single entry
@@ -574,7 +574,7 @@ def test_gallery_first_then_editor():
     widget(at, "button", "Use range bars").click().run()
     assert at.session_state.view == "editor" and at.session_state.chart_type == "Range Bars"
     assert at.session_state.data_choice == "Your table" and problems(at) == []
-    assert not [e for e in at.expander if e.label.startswith("🛰️ Station data")]  # Your table: no station panel
+    assert not [e for e in at.expander if e.label.startswith("Station data from")]  # Your table: no station panel
     widget(at, "button", "All chart types").click().run()
     assert any("What should it look like?" in m.value for m in at.markdown)
     widget(at, "button", "Back to the current graphic").click().run()
@@ -586,7 +586,7 @@ def test_shape_and_data_choices_map_to_chart_types():
     for chart_type, (shape, choice) in CHART_CHOICES.items():
         set_chart(at, chart_type)
         assert at.session_state.chart_type == chart_type and problems(at) == [], chart_type
-        station_panel = [e for e in at.expander if e.label.startswith("🛰️ Station data")]
+        station_panel = [e for e in at.expander if e.label.startswith("Station data from")]
         assert bool(station_panel) == choice.startswith("Station"), chart_type
     widget(at, "selectbox", "Data").set_value("Station: monthly totals vs normal").run()
     assert at.session_state.rg_source == "Monthly totals" and problems(at) == []
