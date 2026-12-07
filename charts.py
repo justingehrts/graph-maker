@@ -809,7 +809,8 @@ def render_range_bars(df, s, txt_col):
     room = 0.18 if (s['rg_labels'] != "None" or s['rg_callout']) else 0.04
     y_lo = lo - span * (room if s['rg_labels'] == "Ends" and not above else 0.04)
     y_hi = hi + span * room
-    if _start_zero(s): y_lo = min(y_lo, 0.0)
+    if _start_zero(s):  # Rain and snow can't go below 0: the axis starts there, not in the room left for labels
+        y_lo = 0.0 if lo >= 0 else min(y_lo, 0.0)
     if s['rg_track'] and _is_dates(s):  # The track is the whole year
         y_lo, y_hi = min(y_lo, 1.0), max(y_hi, 365.0)
     y_lo, y_hi = _axis_range(y_lo, y_hi, s)
@@ -834,6 +835,13 @@ def render_range_bars(df, s, txt_col):
         else:
             texts = []
         for v, text, side in texts:
+            if side < 0 and not above and not _is_dates(s) and v <= y_lo + (y_hi - y_lo) * 1e-6:
+                # The least is the axis floor (e.g. 0" of snow): no room left of the bar
+                mode = s.get('_floor_label', "Above")
+                if mode == "Hide": continue
+                (ax.text(v, i - thick / 2 - 0.04, text, ha='left', va='bottom', **kw) if horizontal
+                 else ax.text(i - thick / 2 - 0.04, v, text, ha='right', va='bottom', **kw))
+                continue
             if above and horizontal:  # Above the bar, centered on the end (or the middle of the bar for the length)
                 mid = (start[i] + end[i]) / 2 if s['rg_labels'] == "Length" else v
                 ax.text(mid, i - thick / 2 - 0.04, text, ha='center', va='bottom', **kw)
