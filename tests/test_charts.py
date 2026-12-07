@@ -405,3 +405,35 @@ def test_range_bar_labels_do_not_overlap(monkeypatch, size, pos):
     draw("Range Bars", df, value_kind="Number", width=size[0], height=size[1], rg_labels="Ends", rg_label_pos=pos,
          rg_dot_years="2021, 2022, 2023, 2024, 2025", num_suffix='"', rg_avg_lines=False)
     assert clashes == []
+
+
+@pytest.mark.parametrize("orient", ["Horizontal", "Vertical"])
+def test_range_bars_with_a_zero_floor(monkeypatch, orient):
+    """Rain and snow can't be negative: the axis starts at 0, and a least of 0 is labeled just clear of the axis line."""
+    df = pd.DataFrame({"Label": ["Dec.", "Jan."], "Start": [0.0, 0.4], "End": [17.3, 34.4], "Normal": [5.1, 9.5],
+                       "Dot 1": [0.0, 5.0], "Dot 2": [4.2, 11.8]})
+    seen = {}
+    real = charts._finish
+    def finish(fig, ax, *a, **k):
+        save = fig.savefig
+        def grab(*aa, **kk):
+            r = fig.canvas.get_renderer()
+            seen["limits"] = ax.get_xlim() if orient == "Horizontal" else ax.get_ylim()
+            seen["axis"] = ax.spines["left" if orient == "Horizontal" else "bottom"].get_window_extent(r)
+            seen["boxes"] = {t.get_text(): t.get_window_extent(r) for t in ax.texts if t.get_text()}
+            return save(*aa, **kk)
+        fig.savefig = grab
+        return real(fig, ax, *a, **k)
+    monkeypatch.setattr(charts, "_finish", finish)
+    draw("Range Bars", df, value_kind="Number", rg_orient=orient, rg_labels="Ends", rg_dot_years="2024, 2025",
+         num_suffix='"', num_decimals="1", y_start_zero=True, rg_avg_lines=False, width=1352, height=649)  # A real size
+    assert seen["limits"][0] == 0  # Not -5
+    zero = seen["boxes"]['0.0"']
+    axis = seen["axis"]
+    if orient == "Horizontal":
+        assert zero.x0 - axis.x1 >= 4  # Clear of the axis line (they touched before)
+    else:
+        assert zero.y0 - axis.y1 >= 4
+    if orient == "Horizontal":  # (Vertical bars can still crowd the Normal and year labels beside the bar: logged as a bug)
+        assert all(not a.overlaps(b) for i, (n1, a) in enumerate(seen["boxes"].items())
+                   for n2, b in list(seen["boxes"].items())[i + 1:])  # Nothing collides

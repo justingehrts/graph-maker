@@ -836,11 +836,15 @@ def render_range_bars(df, s, txt_col):
             texts = []
         for v, text, side in texts:
             if side < 0 and not above and not _is_dates(s) and v <= y_lo + (y_hi - y_lo) * 1e-6:
-                # The least is the axis floor (e.g. 0" of snow): no room left of the bar
-                mode = s.get('_floor_label', "Above")
-                if mode == "Hide": continue
-                (ax.text(v, i - thick / 2 - 0.04, text, ha='left', va='bottom', **kw) if horizontal
-                 else ax.text(i - thick / 2 - 0.04, v, text, ha='right', va='bottom', **kw))
+                # The least is the axis floor (e.g. 0" of snow): no room left of the bar, so the label goes above its
+                # left end, with a little buffer from the axis line
+                gap = s['value_sz'] * 0.45 + 2
+                if horizontal:
+                    ax.annotate(text, (v, i - thick / 2 - 0.04), xytext=(gap, 0), textcoords="offset points",
+                                ha='left', va='bottom', **kw)
+                else:
+                    ax.annotate(text, (i - thick / 2 - 0.04, v), xytext=(0, gap), textcoords="offset points",
+                                ha='right', va='bottom', **kw)
                 continue
             if above and horizontal:  # Above the bar, centered on the end (or the middle of the bar for the length)
                 mid = (start[i] + end[i]) / 2 if s['rg_labels'] == "Length" else v
@@ -864,7 +868,18 @@ def render_range_bars(df, s, txt_col):
             if s['rg_normal_label']:
                 text = f"Normal {format_number(n, s)}"
                 if horizontal:
-                    ax.text(n, i - half - 0.03, text, ha='center', va='bottom', **kw)
+                    # Centered on the tick, unless that runs into the label above the bar's left end (a least at the
+                    # axis floor): then it starts at the tick instead
+                    px = (s['width'] * 0.8) / ((y_hi - y_lo) or 1)  # Rough pixels per unit
+                    char = s['value_sz'] * 0.62 * 100 / 72
+                    floor_label = (pd.notna(start[i]) and start[i] <= y_lo + (y_hi - y_lo) * 1e-6 and not above
+                                   and s['rg_labels'] == "Ends")
+                    floor_right = (s['value_sz'] * 0.45 + 2) * 100 / 72 + len(format_number(start[i], s)) * char if floor_label else 0
+                    left_edge = (n - y_lo) * px - len(text) * char / 2
+                    if floor_label and left_edge < floor_right + 8:
+                        ax.text(n, i - half - 0.03, text, ha='left', va='bottom', **kw)
+                    else:
+                        ax.text(n, i - half - 0.03, text, ha='center', va='bottom', **kw)
                 else:
                     ax.text(i + half + 0.03, n, text, ha='left', va='center', **kw)
     if dots:
