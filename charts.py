@@ -824,6 +824,8 @@ def render_range_bars(df, s, txt_col):
                 (ax.axvline if horizontal else ax.axhline)(avg, color=s['rg_avg_color'], linestyle="--",
                                                            linewidth=max(1, s['line_width'] * 0.3), zorder=4)
     kw = dict(zorder=5, **_label_kw(s, txt_col))
+    # A year dot can sit right at a bar's end (the record year), so labels past the ends clear the dot's radius
+    clear = s['marker_size'] * 0.9 + 2 if dots else 0
     for i in pos:
         if s['rg_labels'] == "Ends":
             texts = [(start[i], format_number(start[i], s), -1)] + ([(end[i], format_number(end[i], s), 1)] if pd.notna(end[i]) else [])
@@ -838,9 +840,11 @@ def render_range_bars(df, s, txt_col):
             elif above:  # Vertical bars: beside the bar, level with the end
                 ax.text(i + thick / 2 + 0.04, v, text, ha='left', va='center', **kw)
             elif horizontal:
-                ax.text(v + side * pad, i, text, ha='left' if side > 0 else 'right', va='center', **kw)
+                ax.annotate(text, (v + side * pad, i), xytext=(side * clear, 0), textcoords="offset points",
+                            ha='left' if side > 0 else 'right', va='center', **kw)
             else:
-                ax.text(i, v + side * pad, text, ha='center', va='bottom' if side > 0 else 'top', **kw)
+                ax.annotate(text, (i, v + side * pad), xytext=(0, side * clear), textcoords="offset points",
+                            ha='center', va='bottom' if side > 0 else 'top', **kw)
     xy = (lambda p, v: (v, p)) if horizontal else (lambda p, v: (p, v))  # (row position, value) -> point
     if normals and s['rg_normal']:
         half = thick * 0.75  # The tick reaches a little past the bar

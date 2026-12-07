@@ -1,8 +1,10 @@
 """Rendering checks for the horizontal and floating-bar options (every combination draws without errors)."""
+import math
 import re
 from pathlib import Path
 
 import matplotlib.colors
+from matplotlib.transforms import Bbox
 import pandas as pd
 import pytest
 
@@ -378,7 +380,8 @@ def test_range_bars_normal_tick_and_dots(monkeypatch, orient, mode):
 @pytest.mark.parametrize("size", [(1920, 1080), (1352, 649), (1744, 649)])
 @pytest.mark.parametrize("pos", ["On the line", "Above the bar"])
 def test_range_bar_labels_do_not_overlap(monkeypatch, size, pos):
-    """A row's "Normal" tick label stays clear of the year labels under the row above (reported on the live app)."""
+    """Labels stay clear of each other and of the year dots: a row's "Normal" label of the year labels under the row
+    above, and an end label of a dot at the record low or high (both reported on the live app)."""
     df = pd.DataFrame({"Label": ["Dec.", "Jan.", "Feb."], "Start": [0.0, 0.0, 0.0], "End": [26.1, 19.6, 25.6],
                        "Normal": [7.6, 7.0, 8.1], "Dot 1": [0.4, 12.5, 25.6], "Dot 2": [10.3, 10.0, 0.0],
                        "Dot 3": [1.4, 13.5, 11.0], "Dot 4": [8.2, 12.8, 3.7], "Dot 5": [7.9, 9.0, 8.0]})
@@ -390,6 +393,11 @@ def test_range_bar_labels_do_not_overlap(monkeypatch, size, pos):
             r = fig.canvas.get_renderer()
             boxes = [(t.get_text(), t.get_window_extent(r)) for t in ax.texts if t.get_text()]
             clashes.extend((x[0], y[0]) for i, x in enumerate(boxes) for y in boxes[i + 1:] if x[1].overlaps(y[1]))
+            for dots in (c for c in ax.collections if c.get_zorder() == 5):  # The year dots
+                radius = math.sqrt(dots.get_sizes()[0]) / 2 * fig.dpi / 72
+                for px, py in dots.get_offset_transform().transform(dots.get_offsets()):
+                    dot = Bbox([[px - radius, py - radius], [px + radius, py + radius]])
+                    clashes.extend(("dot", name) for name, box in boxes if box.overlaps(dot))
             return save(*aa, **kk)
         fig.savefig = check
         return real(fig, ax, *a, **k)
