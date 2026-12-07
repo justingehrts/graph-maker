@@ -615,12 +615,14 @@ if st.session_state.view == "gallery":
     st.title("Graph Maker")
     st.write("**What should it look like?** Pick a chart type. You choose the data next: your own table, or ready-made "
              "station recipes.")
-    for col, shape in zip(st.columns(len(SHAPES), gap="medium"), SHAPES):
-        with col.container(border=True, height="stretch"):
+    st.html("<style>[class*='st-key-card_'] { background: #FFFFFF; }</style>")
+    for i, (col, shape) in enumerate(zip(st.columns(len(SHAPES), gap="medium"), SHAPES)):
+        with col.container(border=True, height="stretch", key=f"card_{i}"):
             st.image(shape_thumbnail(shape), width="stretch")
-            st.markdown(f"**{shape}**  \n{SHAPES[shape]['desc']}")
             recipes = [c.removeprefix("Station: ") for c in SHAPES[shape]['sources'] if c.startswith("Station")]
-            st.caption("Station recipes: " + " · ".join(recipes))
+            st.markdown(f"<div style='min-height:140px'><b style='font-size:16px'>{shape}</b><br>{SHAPES[shape]['desc']}"
+                        f"<div style='color:#5B6576;font-size:13px;margin-top:8px'>Station recipes: {' · '.join(recipes)}</div></div>",
+                        unsafe_allow_html=True)
             st.button(f"Use {shape.lower()}", key=f"pick_{shape}", type="primary", width="stretch",
                       on_click=switch_to, args=(shape, next(iter(SHAPES[shape]['sources']))))
     c1, c2 = st.columns(2)
@@ -645,182 +647,182 @@ tb[1].button("All chart types", on_click=lambda: st.session_state.update(view="g
 top_save, top_png = tb[2].container(), tb[3].container()
 left, center, right = st.columns([1.1, 2.6, 1.3], gap="medium")
 with left:
-    st.radio("Chart type", list(SHAPES), key='shape', on_change=change_shape)
-    st.selectbox("Data", list(SHAPES[st.session_state.shape]['sources']), key='data_choice', on_change=change_data_choice,
-                 help="Your own table (typed, pasted or imported), or a station recipe that builds the table from ACIS.")
-    st.caption(SHAPES[st.session_state.shape]['desc'] + " " + (
-        "Pick a station and build the table under the station data, or edit it below." if uses_station()
-        else "Type, paste or import your table below."))
-    st.subheader("Data Input")
+    with st.container(border=True, key="panel_type"):
+        st.radio("Chart type", list(SHAPES), key='shape', on_change=change_shape)
+    with st.container(border=True, key="panel_data"):
+        st.selectbox("Data", list(SHAPES[st.session_state.shape]['sources']), key='data_choice', on_change=change_data_choice,
+                     help="Your own table (typed, pasted or imported), or a station recipe that builds the table from ACIS.")
+        st.caption(SHAPES[st.session_state.shape]['desc'] + " " + (
+            "Pick a station and build the table under the station data, or edit it below." if uses_station()
+            else "Type, paste or import your table below."))
 
-    if is_preset and uses_station():
-        source = st.session_state.data_source
-        with st.expander(f"🛰️ Station data from {SOURCES[source]}", expanded=True):
-            cs, cn = st.columns([1, 3])
-            cs.selectbox("State", iem.STATES, key='iem_state')
-            stations, daily, ncei_ids, failed = None, None, {}, None
-            try:
-                stations = load_stations(st.session_state.iem_state, source)
-            except iem.IEMError as e:
-                failed = str(e)
-            if stations is not None:
-                ids = stations["id"].tolist()
-                labels = dict(zip(stations["id"], stations["label"]))
-                if "ncei91" in stations: ncei_ids = dict(zip(stations["id"], stations["ncei91"]))
-                if st.session_state.iem_station not in ids: st.session_state.iem_station = None
-                cn.selectbox("Station", ids, key='iem_station', format_func=lambda i: labels.get(i, i),
-                             placeholder="Choose a station (type to search)",
-                             help="'Area' stations are the long-term threaded records for a city.")
-            if st.session_state.iem_station:
+        if is_preset and uses_station():
+            source = st.session_state.data_source
+            with st.expander(f"🛰️ Station data from {SOURCES[source]}", expanded=True):
+                cs, cn = st.columns([1, 3])
+                cs.selectbox("State", iem.STATES, key='iem_state')
+                stations, daily, ncei_ids, failed = None, None, {}, None
                 try:
-                    daily = load_daily(st.session_state.iem_station, st.session_state.iem_state, source)
+                    stations = load_stations(st.session_state.iem_state, source)
                 except iem.IEMError as e:
                     failed = str(e)
-            if failed:
-                st.error(failed)
-            if source == "ACIS" and failed:
-                st.caption("The Iowa Environmental Mesonet has the same station records, but its numbers can differ "
-                           "slightly from the official NWS ones.")
-                st.button("Use IEM data instead", on_click=switch_source, args=("IEM",))
-            elif source == "IEM":
-                st.caption("⚠️ Using the Iowa Environmental Mesonet: numbers can differ slightly from the official NWS ones.")
-                st.button("Back to ACIS (official)", on_click=switch_source, args=("ACIS",))
-            if daily is not None and not daily.empty:
-                first, last = daily.index.min().date(), daily.index.max().date()
-                station_label = f"{daily.attrs.get('station_name') or st.session_state.iem_station} ({st.session_state.iem_station})"
-                st.caption(f"{station_label}: daily data {first:%b} {first.day}, {first.year} – {last:%b} {last.day}, {last.year}")
-                years = list(range(last.year, first.year - 1, -1))
-                ss = st.session_state
-                if ct == "Running Total vs Normal":
-                    c1, c2, c3 = st.columns(3)
-                    c1.radio("Variable", ["Rain", "Snow"], key='rt_var', horizontal=True)
-                    c2.selectbox("Season starts", list(RT_STARTS), key='rt_start',
-                                 help="Snow seasons usually start Jul 1; water years Oct 1. Mar 1, Jun 1, Sep 1 and Dec 1 start the "
-                                      "meteorological seasons; pick a \"Through\" date to stop at the season's end.")
-                    if ss.rt_year not in years: ss.rt_year = years[0]
-                    start_month = RT_STARTS[ss.rt_start][0]
-                    c3.selectbox("Season", years, key='rt_year', format_func=lambda y: iem.season_label(y, start_month))
-                    c1, c2, c3 = st.columns(3)
-                    c1.checkbox("Through the latest data", key='rt_to_latest')
-                    if not ss.rt_to_latest:
-                        ss.rt_end = min(max(ss.rt_end, first), last)
-                        c2.date_input("Through", key='rt_end', min_value=first, max_value=last)
-                    c3.checkbox("Show the normal for the rest of the season", key='rt_extend')
-                    st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True)
-                elif ct == "Record & Normal Band":
-                    c1, c2, c3 = st.columns(3)
-                    c1.radio("Period", RB_MODES, key='rb_mode')
-                    if ss.rb_mode == "Date range":
-                        year_end = date(last.year, 12, 31)  # Normals and records can run past the latest data
-                        ss.rb_range = tuple(min(max(d, first), year_end) for d in ss.rb_range)
-                        c2.date_input("Dates", key='rb_range', min_value=first, max_value=year_end)
-                    else:
-                        if ss.rb_mode == "Month": c2.selectbox("Month", MONTHS, key='rb_month')
-                        if ss.rb_year not in years: ss.rb_year = years[0]
-                        c3.selectbox("Year", years, key='rb_year')
-                    st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True,
-                             help="IEM's #113 plot uses averages over the full record; pick Full record to match it.")
-                elif ct == "Range Bars":
-                    if ss.rg_source == "Monthly totals":
+                if stations is not None:
+                    ids = stations["id"].tolist()
+                    labels = dict(zip(stations["id"], stations["label"]))
+                    if "ncei91" in stations: ncei_ids = dict(zip(stations["id"], stations["ncei91"]))
+                    if st.session_state.iem_station not in ids: st.session_state.iem_station = None
+                    cn.selectbox("Station", ids, key='iem_station', format_func=lambda i: labels.get(i, i),
+                                 placeholder="Choose a station (type to search)",
+                                 help="'Area' stations are the long-term threaded records for a city.")
+                if st.session_state.iem_station:
+                    try:
+                        daily = load_daily(st.session_state.iem_station, st.session_state.iem_state, source)
+                    except iem.IEMError as e:
+                        failed = str(e)
+                if failed:
+                    st.error(failed)
+                if source == "ACIS" and failed:
+                    st.caption("The Iowa Environmental Mesonet has the same station records, but its numbers can differ "
+                               "slightly from the official NWS ones.")
+                    st.button("Use IEM data instead", on_click=switch_source, args=("IEM",))
+                elif source == "IEM":
+                    st.caption("⚠️ Using the Iowa Environmental Mesonet: numbers can differ slightly from the official NWS ones.")
+                    st.button("Back to ACIS (official)", on_click=switch_source, args=("ACIS",))
+                if daily is not None and not daily.empty:
+                    first, last = daily.index.min().date(), daily.index.max().date()
+                    station_label = f"{daily.attrs.get('station_name') or st.session_state.iem_station} ({st.session_state.iem_station})"
+                    st.caption(f"{station_label}: daily data {first:%b} {first.day}, {first.year} – {last:%b} {last.day}, {last.year}")
+                    years = list(range(last.year, first.year - 1, -1))
+                    ss = st.session_state
+                    if ct == "Running Total vs Normal":
                         c1, c2, c3 = st.columns(3)
-                        c1.selectbox("Variable", CHOICES['rg_mvar'], key='rg_mvar')
-                        c2.selectbox("Months", CHOICES['rg_mperiod'], key='rg_mperiod')
-                        if ss.rg_mperiod == "One month": c3.selectbox("Month", MONTHS, key='rg_mmonth')
-                        c4, c5 = st.columns(2)
-                        c4.number_input("Recent years to mark with dots (0–5)", *RANGES['rg_ndots'], key='rg_ndots')
-                        c5.number_input("Leave out years missing more than this many days", 0, 31, key='rg_mmissing')
-                        st.caption("Each bar runs from the least to the most the month has ever totaled at this station; the "
-                                   "tick is the normal and the dots are the most recent years that have the month complete.")
+                        c1.radio("Variable", ["Rain", "Snow"], key='rt_var', horizontal=True)
+                        c2.selectbox("Season starts", list(RT_STARTS), key='rt_start',
+                                     help="Snow seasons usually start Jul 1; water years Oct 1. Mar 1, Jun 1, Sep 1 and Dec 1 start the "
+                                          "meteorological seasons; pick a \"Through\" date to stop at the season's end.")
+                        if ss.rt_year not in years: ss.rt_year = years[0]
+                        start_month = RT_STARTS[ss.rt_start][0]
+                        c3.selectbox("Season", years, key='rt_year', format_func=lambda y: iem.season_label(y, start_month))
+                        c1, c2, c3 = st.columns(3)
+                        c1.checkbox("Through the latest data", key='rt_to_latest')
+                        if not ss.rt_to_latest:
+                            ss.rt_end = min(max(ss.rt_end, first), last)
+                            c2.date_input("Through", key='rt_end', min_value=first, max_value=last)
+                        c3.checkbox("Show the normal for the rest of the season", key='rt_extend')
+                        st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True)
+                    elif ct == "Record & Normal Band":
+                        c1, c2, c3 = st.columns(3)
+                        c1.radio("Period", RB_MODES, key='rb_mode')
+                        if ss.rb_mode == "Date range":
+                            year_end = date(last.year, 12, 31)  # Normals and records can run past the latest data
+                            ss.rb_range = tuple(min(max(d, first), year_end) for d in ss.rb_range)
+                            c2.date_input("Dates", key='rb_range', min_value=first, max_value=year_end)
+                        else:
+                            if ss.rb_mode == "Month": c2.selectbox("Month", MONTHS, key='rb_month')
+                            if ss.rb_year not in years: ss.rb_year = years[0]
+                            c3.selectbox("Year", years, key='rb_year')
+                        st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True,
+                                 help="IEM's #113 plot uses averages over the full record; pick Full record to match it.")
+                    elif ct == "Range Bars":
+                        if ss.rg_source == "Monthly totals":
+                            c1, c2, c3 = st.columns(3)
+                            c1.selectbox("Variable", CHOICES['rg_mvar'], key='rg_mvar')
+                            c2.selectbox("Months", CHOICES['rg_mperiod'], key='rg_mperiod')
+                            if ss.rg_mperiod == "One month": c3.selectbox("Month", MONTHS, key='rg_mmonth')
+                            c4, c5 = st.columns(2)
+                            c4.number_input("Recent years to mark with dots (0–5)", *RANGES['rg_ndots'], key='rg_ndots')
+                            c5.number_input("Leave out years missing more than this many days", 0, 31, key='rg_mmissing')
+                            st.caption("Each bar runs from the least to the most the month has ever totaled at this station; the "
+                                       "tick is the normal and the dots are the most recent years that have the month complete.")
+                        else:
+                            c1, c2 = st.columns(2)
+                            c1.number_input("Freeze threshold (°F)", -40.0, 60.0, step=1.0, key='rg_threshold',
+                                            help="32° for a freeze, 28° for a hard freeze. Lows at the threshold count.")
+                            c2.number_input("Leave out years missing more than this many lows", 0, 90, key='rg_max_missing')
+                            st.caption("Builds the growing season for every year: the last spring low (Jan–Jun) and the first fall "
+                                       "low (Jul–Dec) at or below the threshold, e.g. 32° and below. Pick how many years to show "
+                                       "under ★ Preset Options.")
                     else:
-                        c1, c2 = st.columns(2)
-                        c1.number_input("Freeze threshold (°F)", -40.0, 60.0, step=1.0, key='rg_threshold',
-                                        help="32° for a freeze, 28° for a hard freeze. Lows at the threshold count.")
-                        c2.number_input("Leave out years missing more than this many lows", 0, 90, key='rg_max_missing')
-                        st.caption("Builds the growing season for every year: the last spring low (Jan–Jun) and the first fall "
-                                   "low (Jul–Dec) at or below the threshold, e.g. 32° and below. Pick how many years to show "
-                                   "under ★ Preset Options.")
-                else:
-                    c1, c2, c3 = st.columns(3)
-                    c1.selectbox("Variable", list(iem.RANK_VARS), key='yr_var')
-                    c2.selectbox("Period", YR_PERIODS, key='yr_period')
-                    if ss.yr_period == "Month":
-                        c3.selectbox("Month", MONTHS, key='yr_month')
-                    elif ss.yr_period == "Season":
-                        c3.selectbox("Season", list(SEASONS), key='yr_season')
-                    elif ss.yr_period == "Custom dates":
-                        c3.date_input("Dates (the year is ignored)", key='yr_custom')
-                    st.number_input("Leave out years missing more than this many days", 0, 60, key='yr_max_missing')
-                ncei_id = ncei_ids.get(ss.iem_station, "")
-                st.button("📥 Use this station data", type="primary", on_click=build_from_iem, args=(daily, station_label, ncei_id))
-                problem = ss.get('normals_problem')
-                if problem and problem[:2] == (ss.iem_station, ct) and NORMAL_PERIODS[ss.normal_period] == "ncei":
-                    st.warning(f"{problem[2]} The chart wasn't changed. You can use averages of this station's own "
-                               "1991–2020 data instead (close to, but not, the official NCEI normals), try again, "
-                               "or choose Full record.")
-                    st.button("Use 1991–2020 station averages instead", on_click=build_from_iem,
-                              args=(daily, station_label, ncei_id, True))
+                        c1, c2, c3 = st.columns(3)
+                        c1.selectbox("Variable", list(iem.RANK_VARS), key='yr_var')
+                        c2.selectbox("Period", YR_PERIODS, key='yr_period')
+                        if ss.yr_period == "Month":
+                            c3.selectbox("Month", MONTHS, key='yr_month')
+                        elif ss.yr_period == "Season":
+                            c3.selectbox("Season", list(SEASONS), key='yr_season')
+                        elif ss.yr_period == "Custom dates":
+                            c3.date_input("Dates (the year is ignored)", key='yr_custom')
+                        st.number_input("Leave out years missing more than this many days", 0, 60, key='yr_max_missing')
+                    ncei_id = ncei_ids.get(ss.iem_station, "")
+                    st.button("📥 Use this station data", type="primary", on_click=build_from_iem, args=(daily, station_label, ncei_id))
+                    problem = ss.get('normals_problem')
+                    if problem and problem[:2] == (ss.iem_station, ct) and NORMAL_PERIODS[ss.normal_period] == "ncei":
+                        st.warning(f"{problem[2]} The chart wasn't changed. You can use averages of this station's own "
+                                   "1991–2020 data instead (close to, but not, the official NCEI normals), try again, "
+                                   "or choose Full record.")
+                        st.button("Use 1991–2020 station averages instead", on_click=build_from_iem,
+                                  args=(daily, station_label, ncei_id, True))
 
-    c1, c2 = st.columns(2)
-    with c1: st.file_uploader("📂 Import CSV/Excel", type=['csv', 'xlsx'], key=f"csv_uploader_{st.session_state.csv_uploader_key}", on_change=handle_upload)
-    with c2: st.file_uploader("💾 Load Project", type=['json'], key=f"json_uploader_{st.session_state.json_uploader_key}", on_change=handle_json)
-    with st.expander("📋 Paste from Excel / Google Sheets / xmACIS / NOWData"):
-        st.text_area("Paste cells here", key="paste_text", height=150,
-                     placeholder=f"Expected columns: {', '.join(dio.columns(key))}.\nA header row is optional; "
-                                 "T (trace) and M (missing) are understood.")
-        st.button("Use pasted data", on_click=handle_paste)
-    with st.expander("🌐 Import from an IEM autoplot"):
-        st.caption("Make a plot at [mesonet.agron.iastate.edu/plotting/auto](https://mesonet.agron.iastate.edu/plotting/auto/), "
-                   "copy the page address, and paste it here to restyle its data for Max.")
-        ap_url = st.text_input("Autoplot page link", key="ap_url", placeholder="https://mesonet.agron.iastate.edu/plotting/auto/?q=189&…")
-        if ap_url.strip():
-            try:
-                num, csv_url = iem.autoplot_csv_url(ap_url)
-                title, raw = load_autoplot(csv_url)
-            except iem.IEMError as e:
-                st.error(str(e))
-            else:
-                st.caption(f"**#{num}: {title}** · {len(raw)} rows · columns: {', '.join(map(str, raw.columns))}")
-                st.dataframe(raw.head(5), hide_index=True)
-                targets = dio.columns(key)
-                saved = st.session_state.autoplot_mappings.get(str(num), {})
-                options = ["(none)"] + [str(c) for c in raw.columns]
-                guess = dio.guess_autoplot_mapping(raw.rename(columns=str), key)
-                for col, target in zip(st.columns(len(targets)), targets):
-                    default = saved.get(target)
-                    if default not in options: default = guess.get(target, "(none)")
-                    col.selectbox(target, options, index=options.index(default), key=f"ap_map_{num}_{target}")
-                st.button("Use this autoplot data", on_click=apply_autoplot, args=(num, title, raw.rename(columns=str), targets))
+        st.file_uploader("📂 Import CSV or Excel", type=['csv', 'xlsx'], key=f"csv_uploader_{st.session_state.csv_uploader_key}", on_change=handle_upload)
+        with st.expander("📋 Paste from Excel / Google Sheets / xmACIS / NOWData"):
+            st.text_area("Paste cells here", key="paste_text", height=150,
+                         placeholder=f"Expected columns: {', '.join(dio.columns(key))}.\nA header row is optional; "
+                                     "T (trace) and M (missing) are understood.")
+            st.button("Use pasted data", on_click=handle_paste)
+        with st.expander("🌐 Import from an IEM autoplot"):
+            st.caption("Make a plot at [mesonet.agron.iastate.edu/plotting/auto](https://mesonet.agron.iastate.edu/plotting/auto/), "
+                       "copy the page address, and paste it here to restyle its data for Max.")
+            ap_url = st.text_input("Autoplot page link", key="ap_url", placeholder="https://mesonet.agron.iastate.edu/plotting/auto/?q=189&…")
+            if ap_url.strip():
+                try:
+                    num, csv_url = iem.autoplot_csv_url(ap_url)
+                    title, raw = load_autoplot(csv_url)
+                except iem.IEMError as e:
+                    st.error(str(e))
+                else:
+                    st.caption(f"**#{num}: {title}** · {len(raw)} rows · columns: {', '.join(map(str, raw.columns))}")
+                    st.dataframe(raw.head(5), hide_index=True)
+                    targets = dio.columns(key)
+                    saved = st.session_state.autoplot_mappings.get(str(num), {})
+                    options = ["(none)"] + [str(c) for c in raw.columns]
+                    guess = dio.guess_autoplot_mapping(raw.rename(columns=str), key)
+                    for col, target in zip(st.columns(len(targets)), targets):
+                        default = saved.get(target)
+                        if default not in options: default = guess.get(target, "(none)")
+                        col.selectbox(target, options, index=options.index(default), key=f"ap_map_{num}_{target}")
+                    st.button("Use this autoplot data", on_click=apply_autoplot, args=(num, title, raw.rename(columns=str), targets))
 
 with center:
     size_row = st.container()
     preview_box = st.container()
-    cap, tmpl = st.columns([4, 1])
-    cap.caption(f"Columns: {', '.join(dio.columns(key))} · Source: {st.session_state.source_notes[key]}")
-    tmpl.download_button("Blank template (CSV)", dio.template_csv(key), file_name=f"{key.lower().replace(' ', '_').replace('&', 'and')}_template.csv",
-                         mime="text/csv", width="stretch")
+    with st.container(border=True, key="panel_table"):
+        cap, tmpl = st.columns([4, 1])
+        cap.caption(f"Columns: {', '.join(dio.columns(key))} · Source: {st.session_state.source_notes[key]}")
+        tmpl.download_button("Blank template (CSV)", dio.template_csv(key), file_name=f"{key.lower().replace(' ', '_').replace('&', 'and')}_template.csv",
+                             mime="text/csv", width="stretch")
 
-    show_dates = st.session_state.value_kind == "Date"
-    table = st.session_state.datasets[key].copy()
-    for col, _ in dio.SCHEMAS[key]:
-        if col not in table.columns: table[col] = float("nan")  # Tables stored before a layout gained optional columns
-    # Optional Range Bars columns (Normal, Dot 1-5) only show once they hold something
-    shown_cols = [c for c in dio.columns(key) if key != "Range Bars" or dio.columns(key).index(c) < dio.REQUIRED[key] or table[c].notna().any()]
-    column_config = {}
-    for col, kind in dio.SCHEMAS[key]:
-        if kind == "num" and show_dates:
-            # Dates are stored as day of year; show and edit them as "Oct 18" (read back the same way as a paste)
-            table = table.assign(**{col: table[col].map(
-                lambda v: "" if pd.isna(v) or (key == "Basic" and v == 0) else dio.day_of_year_text(v))})
-            column_config[col] = st.column_config.TextColumn(col, help='Dates, e.g. "Oct 18"')
-        else:
-            column_config[col] = (st.column_config.DateColumn(col, format="YYYY-MM-DD") if kind == "date"
-                                  else st.column_config.NumberColumn(col) if kind == "num" else st.column_config.TextColumn(col))
-    # The stored table is only the starting data; the editor keeps the edits itself, so its output is never fed back in
-    df_input = st.data_editor(
-        table, num_rows="dynamic", width="stretch", hide_index=is_preset,
-        key=f"editor_{key}_{st.session_state.editor_keys[key]}_{st.session_state.value_kind}", column_config=column_config,
-        column_order=shown_cols)
-    df_clean, _ = dio.normalize(df_input, key)
+        show_dates = st.session_state.value_kind == "Date"
+        table = st.session_state.datasets[key].copy()
+        for col, _ in dio.SCHEMAS[key]:
+            if col not in table.columns: table[col] = float("nan")  # Tables stored before a layout gained optional columns
+        # Optional Range Bars columns (Normal, Dot 1-5) only show once they hold something
+        shown_cols = [c for c in dio.columns(key) if key != "Range Bars" or dio.columns(key).index(c) < dio.REQUIRED[key] or table[c].notna().any()]
+        column_config = {}
+        for col, kind in dio.SCHEMAS[key]:
+            if kind == "num" and show_dates:
+                # Dates are stored as day of year; show and edit them as "Oct 18" (read back the same way as a paste)
+                table = table.assign(**{col: table[col].map(
+                    lambda v: "" if pd.isna(v) or (key == "Basic" and v == 0) else dio.day_of_year_text(v))})
+                column_config[col] = st.column_config.TextColumn(col, help='Dates, e.g. "Oct 18"')
+            else:
+                column_config[col] = (st.column_config.DateColumn(col, format="YYYY-MM-DD") if kind == "date"
+                                      else st.column_config.NumberColumn(col) if kind == "num" else st.column_config.TextColumn(col))
+        # The stored table is only the starting data; the editor keeps the edits itself, so its output is never fed back in
+        df_input = st.data_editor(
+            table, num_rows="dynamic", width="stretch", hide_index=True,
+            key=f"editor_{key}_{st.session_state.editor_keys[key]}_{st.session_state.value_kind}", column_config=column_config,
+            column_order=shown_cols)
+        df_clean, _ = dio.normalize(df_input, key)
     st.session_state._current_table = (key, df_clean)
 
 # --- 5. UI / SIDEBAR ---
@@ -869,243 +871,246 @@ def palette_chiclets(label, target, options=CHART_PALETTE):
 
 # Widgets are bound to session state via `key`, so each change applies on the first try
 with right:
-    tabs = st.tabs(["Chart", "Colors", "Labels", "Axes", "Grid"])
-    if charts.load_fonts()[1]: st.caption("⚠️ Proxima Nova font files not found; using the default sans-serif font.")
+    with st.container(border=True, key="panel_settings"):
+        tabs = st.tabs(["Chart", "Colors", "Labels", "Axes", "Grid"])
+        if charts.load_fonts()[1]: st.caption("⚠️ Proxima Nova font files not found; using the default sans-serif font.")
 
-    with tabs[0]:
-        cw, ch = st.columns(2)
-        cw.number_input("Width (px)", *RANGES['width'], step=10, key='width')
-        ch.number_input("Height (px)", *RANGES['height'], step=10, key='height')
-        if ct == "Line":
-            st.slider("Line Thickness", *RANGES['line_width'], key='line_width')
-            st.slider("Point Size", *RANGES['marker_size'], key='marker_size')
-            st.selectbox("Marker Style", MARKER_SYMBOLS, key='marker_symbol')
-        elif ct == "Bar":
-            st.radio("Bar direction", CHOICES['bar_orient'], key='bar_orient', horizontal=True,
-                     help="Horizontal suits named rows: rankings, cities, event types.")
-            st.slider("Bar Spacing / Gap", *RANGES['bar_gap'], key='bar_gap')
-        if not is_preset:
-            st.checkbox("Show Second Series", key='show_v2')
-
-    if is_preset:
         with tabs[0]:
-            if ct == "Running Total vs Normal":
-                st.radio("Table values are", CHOICES['rt_input'], key='rt_input', horizontal=True,
-                         help="Daily amounts are added up for you.")
+            cw, ch = st.columns(2)
+            cw.number_input("Width (px)", *RANGES['width'], step=10, key='width')
+            ch.number_input("Height (px)", *RANGES['height'], step=10, key='height')
+            if ct == "Line":
                 st.slider("Line Thickness", *RANGES['line_width'], key='line_width')
-                palette_chiclets("This year", 'rt_obs_color')
-                palette_chiclets("Normal (dashed)", 'rt_norm_color')
-                st.checkbox("Range of all years (shaded)", key='rt_show_envelope')
-                if st.session_state.rt_show_envelope:
-                    a, b = st.columns(2)
-                    a.color_picker("Range color", key='rt_env_color')
-                    b.slider("Range opacity", *RANGES['rt_env_alpha'], key='rt_env_alpha')
-                st.checkbox("Highest and lowest years", key='rt_show_extremes')
-                if st.session_state.rt_show_extremes:
-                    palette_chiclets("Highest year", 'rt_high_color')
-                    palette_chiclets("Lowest year", 'rt_low_color')
-                st.checkbox("Shade above/below normal", key='rt_show_fill')
-                if st.session_state.rt_show_fill:
-                    a, b = st.columns(2)
-                    a.color_picker("Above normal", key='rt_surplus_color')
-                    b.color_picker("Below normal", key='rt_deficit_color')
-                    st.slider("Shading opacity", *RANGES['rt_fill_alpha'], key='rt_fill_alpha')
-                st.checkbox('Call-out on chart (e.g. 2.31" above normal)', key='rt_callout')
-            elif ct == "Record & Normal Band":
-                st.radio("Band style", CHOICES['rb_band_style'], key='rb_band_style', horizontal=True,
-                         help="Layered matches IEM: warm record-high band, normal range, cool record-low band.")
-                a, b = st.columns(2)
-                a.color_picker("Normal range", key='rb_normal_color')
-                if st.session_state.rb_band_style == "Layered":
-                    b.color_picker("Record-high band", key='rb_rec_high_color')
-                    a.color_picker("Record-low band", key='rb_rec_low_color')
-                else:
-                    b.color_picker("Record band", key='rb_record_color')
-                st.slider("Band opacity", *RANGES['rb_band_alpha'], key='rb_band_alpha')
-                if st.session_state.rb_band_style == "Layered":
-                    st.checkbox("Record lines", key='rb_record_lines')
-                    if st.session_state.rb_record_lines:
-                        palette_chiclets("Record-high line", 'rb_rec_high_line')
-                        palette_chiclets("Record-low line", 'rb_rec_low_line')
-                st.radio("Show actual temperatures as", CHOICES['rb_style'], key='rb_style', horizontal=True)
-                if st.session_state.rb_style == "Bars":
-                    palette_chiclets("Bars", 'rb_bar_color')
-                else:
-                    palette_chiclets("Actual high", 'rb_high_color')
-                    palette_chiclets("Actual low", 'rb_low_color')
+                st.slider("Point Size", *RANGES['marker_size'], key='marker_size')
+                st.selectbox("Marker Style", MARKER_SYMBOLS, key='marker_symbol')
+            elif ct == "Bar":
+                st.radio("Bar direction", CHOICES['bar_orient'], key='bar_orient', horizontal=True,
+                         help="Horizontal suits named rows: rankings, cities, event types.")
+                st.slider("Bar Spacing / Gap", *RANGES['bar_gap'], key='bar_gap')
+            if not is_preset:
+                st.checkbox("Show Second Series", key='show_v2')
+
+        if is_preset:
+            with tabs[0]:
+                if ct == "Running Total vs Normal":
+                    st.radio("Table values are", CHOICES['rt_input'], key='rt_input', horizontal=True,
+                             help="Daily amounts are added up for you.")
                     st.slider("Line Thickness", *RANGES['line_width'], key='line_width')
-                st.checkbox("Mark new records", key='rb_mark_records')
-                if st.session_state.rb_mark_records:
-                    st.radio("Marker", CHOICES['rb_mark_shape'], key='rb_mark_shape', horizontal=True)
-                    palette_chiclets("Marker color", 'rb_mark_color')
-                    st.slider("Marker size", *RANGES['marker_size'], key='marker_size')
-                st.checkbox("Call-out on chart (e.g. 2 record highs)", key='rb_callout')
-            elif ct == "Year Ranking":
-                year_opts = [""] + sorted(df_clean.dropna(subset=["Value"])["Year"].astype(str).unique(), reverse=True)
-                if st.session_state.yr_highlight not in year_opts: st.session_state.yr_highlight = ""
-                st.selectbox("Highlight year", year_opts, key='yr_highlight', format_func=lambda y: y or "Latest year")
-                st.radio("Order", CHOICES['yr_order'], key='yr_order', horizontal=True,
-                         help="By year matches IEM's plots; Sorted lines the years up from highest (or lowest).")
-                st.radio("Rank from", CHOICES['yr_rank_dir'], key='yr_rank_dir', horizontal=True, on_change=flip_rank_word,
-                         help="Highest for wettest/warmest/snowiest/latest; Lowest for driest/coldest/earliest.")
-                st.text_input("Ranking word", key='yr_word', max_chars=TEXT_KEYS['yr_word'],
-                              help='Used in the rank, e.g. "3rd wettest of 130 years".')
-                st.radio("Style", CHOICES['yr_style'], key='yr_style', horizontal=True)
-                if st.session_state.yr_style != "Line":
-                    st.radio("Bar direction", CHOICES['yr_orient'], key='yr_orient', horizontal=True,
-                             help="Horizontal reads best for a sorted top-N list.")
-                if st.session_state.yr_style != "Bars": st.slider("Dot size", *RANGES['marker_size'], key='marker_size')
-                if st.session_state.yr_order == "Sorted":
-                    st.number_input("Show top N years (0 = all)", *RANGES['yr_top_n'], key='yr_top_n',
-                                    help="The highlighted year is always shown.")
-                yr_options = BAR_PALETTE if st.session_state.yr_style == "Bars" else CHART_PALETTE
-                palette_chiclets("Year color", 'yr_color', yr_options)
-                palette_chiclets("Highlight color", 'yr_hl_color', yr_options)
-                st.checkbox("Average line", key='yr_avg_line')
-                if st.session_state.yr_avg_line:
-                    palette_chiclets("Average color", 'yr_avg_color')
-                    st.checkbox("Label the average", key='yr_avg_label')
-                if st.session_state.yr_order == "By year":
-                    if st.session_state.yr_orient == "Horizontal" and st.session_state.yr_style != "Line":
-                        st.caption("The trend line is available with vertical bars.")
+                    palette_chiclets("This year", 'rt_obs_color')
+                    palette_chiclets("Normal (dashed)", 'rt_norm_color')
+                    st.checkbox("Range of all years (shaded)", key='rt_show_envelope')
+                    if st.session_state.rt_show_envelope:
+                        a, b = st.columns(2)
+                        a.color_picker("Range color", key='rt_env_color')
+                        b.slider("Range opacity", *RANGES['rt_env_alpha'], key='rt_env_alpha')
+                    st.checkbox("Highest and lowest years", key='rt_show_extremes')
+                    if st.session_state.rt_show_extremes:
+                        palette_chiclets("Highest year", 'rt_high_color')
+                        palette_chiclets("Lowest year", 'rt_low_color')
+                    st.checkbox("Shade above/below normal", key='rt_show_fill')
+                    if st.session_state.rt_show_fill:
+                        a, b = st.columns(2)
+                        a.color_picker("Above normal", key='rt_surplus_color')
+                        b.color_picker("Below normal", key='rt_deficit_color')
+                        st.slider("Shading opacity", *RANGES['rt_fill_alpha'], key='rt_fill_alpha')
+                    st.checkbox('Call-out on chart (e.g. 2.31" above normal)', key='rt_callout')
+                elif ct == "Record & Normal Band":
+                    st.radio("Band style", CHOICES['rb_band_style'], key='rb_band_style', horizontal=True,
+                             help="Layered matches IEM: warm record-high band, normal range, cool record-low band.")
+                    a, b = st.columns(2)
+                    a.color_picker("Normal range", key='rb_normal_color')
+                    if st.session_state.rb_band_style == "Layered":
+                        b.color_picker("Record-high band", key='rb_rec_high_color')
+                        a.color_picker("Record-low band", key='rb_rec_low_color')
                     else:
-                        st.checkbox("Trend line", key='yr_trend', help="A straight-line fit, labeled with its change per decade.")
-                        if st.session_state.yr_trend: palette_chiclets("Trend color", 'yr_trend_color')
-                st.checkbox("Call-out on chart (e.g. 3rd wettest of 130 years)", key='yr_callout')
-            if ct == "Range Bars":
-                labels_rg = df_clean.dropna(subset=["Start"])["Label"].astype(str).tolist()
-                opts = [""] + list(reversed(labels_rg))
-                if st.session_state.rg_highlight not in opts: st.session_state.rg_highlight = ""
-                st.selectbox("Highlight row", opts, key='rg_highlight', format_func=lambda l: l or "None")
-                st.radio("Bar direction", CHOICES['rg_orient'], key='rg_orient', horizontal=True)
-                st.number_input("Show the last N rows (0 = all)", *RANGES['rg_last_n'], key='rg_last_n',
-                                help="More than about 40 bars get too thin to read on air.")
-                st.radio("Labels on bars", CHOICES['rg_labels'], key='rg_labels', horizontal=True,
-                         help='Ends: "Apr 15 · Oct 30". Length: "198 days" (or the difference for numbers).')
-                if st.session_state.rg_labels != "None":
-                    st.radio("Label position", CHOICES['rg_label_pos'], key='rg_label_pos', horizontal=True,
-                             help="Above the bar (beside it for vertical bars) keeps the labels off the bar and track.")
-                palette_chiclets("Bar color", 'rg_color', BAR_PALETTE)
-                palette_chiclets("Highlight color", 'rg_hl_color', BAR_PALETTE)
-                st.checkbox("Track behind the bars", key='rg_track',
-                            help="The whole scale as a muted bar behind each row (for dates, January to December), "
-                                 "so each range reads as part of the whole.")
-                if st.session_state.rg_track:
-                    palette_chiclets("Track color", 'rg_track_color')
-                    st.slider("Track opacity", *RANGES['rg_track_alpha'], key='rg_track_alpha')
-                has_normal = "Normal" in df_clean and df_clean["Normal"].notna().any()
-                has_dots = any(c.startswith("Dot ") and df_clean[c].notna().any() for c in df_clean.columns)
-                if has_normal:
-                    st.checkbox("Normal tick", key='rg_normal')
-                    if st.session_state.rg_normal:
-                        palette_chiclets("Tick color", 'rg_normal_color')
-                        st.checkbox("Label the tick (Normal 5.1\")", key='rg_normal_label')
-                if has_dots:
-                    st.radio("Dot colors", CHOICES['rg_dot_mode'], key='rg_dot_mode', horizontal=True,
-                             help="One color for every dot, or a different color for each year.")
-                    if st.session_state.rg_dot_mode == "One color":
-                        palette_chiclets("Dot color", 'rg_dot_color', DOT_PALETTE)
+                        b.color_picker("Record band", key='rb_record_color')
+                    st.slider("Band opacity", *RANGES['rb_band_alpha'], key='rb_band_alpha')
+                    if st.session_state.rb_band_style == "Layered":
+                        st.checkbox("Record lines", key='rb_record_lines')
+                        if st.session_state.rb_record_lines:
+                            palette_chiclets("Record-high line", 'rb_rec_high_line')
+                            palette_chiclets("Record-low line", 'rb_rec_low_line')
+                    st.radio("Show actual temperatures as", CHOICES['rb_style'], key='rb_style', horizontal=True)
+                    if st.session_state.rb_style == "Bars":
+                        palette_chiclets("Bars", 'rb_bar_color')
                     else:
-                        years = [y.strip() for y in st.session_state.rg_dot_years.split(",")]
-                        for n in range(1, 6):
-                            if f"Dot {n}" in df_clean and df_clean[f"Dot {n}"].notna().any():
-                                year = years[n - 1] if n - 1 < len(years) and years[n - 1] else f"dot {n}"
-                                palette_chiclets(f"Color for {year}", f"rg_dot_c{n}", DOT_PALETTE)
-                    st.radio("Label the dots with their year", CHOICES['rg_dot_labels'], key='rg_dot_labels', horizontal=True)
-                    st.text_input("Dot years (oldest first, separated by commas)", key='rg_dot_years',
-                                  help="Filled in from the station data; type your own to relabel the dots.")
-                st.checkbox("Average start and end lines", key='rg_avg_lines')
-                if st.session_state.rg_avg_lines: palette_chiclets("Average line color", 'rg_avg_color')
-                st.checkbox("Call-out on chart (e.g. 198 days)", key='rg_callout')
+                        palette_chiclets("Actual high", 'rb_high_color')
+                        palette_chiclets("Actual low", 'rb_low_color')
+                        st.slider("Line Thickness", *RANGES['line_width'], key='line_width')
+                    st.checkbox("Mark new records", key='rb_mark_records')
+                    if st.session_state.rb_mark_records:
+                        st.radio("Marker", CHOICES['rb_mark_shape'], key='rb_mark_shape', horizontal=True)
+                        palette_chiclets("Marker color", 'rb_mark_color')
+                        st.slider("Marker size", *RANGES['marker_size'], key='marker_size')
+                    st.checkbox("Call-out on chart (e.g. 2 record highs)", key='rb_callout')
+                elif ct == "Year Ranking":
+                    year_opts = [""] + sorted(df_clean.dropna(subset=["Value"])["Year"].astype(str).unique(), reverse=True)
+                    if st.session_state.yr_highlight not in year_opts: st.session_state.yr_highlight = ""
+                    st.selectbox("Highlight year", year_opts, key='yr_highlight', format_func=lambda y: y or "Latest year")
+                    st.radio("Order", CHOICES['yr_order'], key='yr_order', horizontal=True,
+                             help="By year matches IEM's plots; Sorted lines the years up from highest (or lowest).")
+                    st.radio("Rank from", CHOICES['yr_rank_dir'], key='yr_rank_dir', horizontal=True, on_change=flip_rank_word,
+                             help="Highest for wettest/warmest/snowiest/latest; Lowest for driest/coldest/earliest.")
+                    st.text_input("Ranking word", key='yr_word', max_chars=TEXT_KEYS['yr_word'],
+                                  help='Used in the rank, e.g. "3rd wettest of 130 years".')
+                    st.radio("Style", CHOICES['yr_style'], key='yr_style', horizontal=True)
+                    if st.session_state.yr_style != "Line":
+                        st.radio("Bar direction", CHOICES['yr_orient'], key='yr_orient', horizontal=True,
+                                 help="Horizontal reads best for a sorted top-N list.")
+                    if st.session_state.yr_style != "Bars": st.slider("Dot size", *RANGES['marker_size'], key='marker_size')
+                    if st.session_state.yr_order == "Sorted":
+                        st.number_input("Show top N years (0 = all)", *RANGES['yr_top_n'], key='yr_top_n',
+                                        help="The highlighted year is always shown.")
+                    yr_options = BAR_PALETTE if st.session_state.yr_style == "Bars" else CHART_PALETTE
+                    palette_chiclets("Year color", 'yr_color', yr_options)
+                    palette_chiclets("Highlight color", 'yr_hl_color', yr_options)
+                    st.checkbox("Average line", key='yr_avg_line')
+                    if st.session_state.yr_avg_line:
+                        palette_chiclets("Average color", 'yr_avg_color')
+                        st.checkbox("Label the average", key='yr_avg_label')
+                    if st.session_state.yr_order == "By year":
+                        if st.session_state.yr_orient == "Horizontal" and st.session_state.yr_style != "Line":
+                            st.caption("The trend line is available with vertical bars.")
+                        else:
+                            st.checkbox("Trend line", key='yr_trend', help="A straight-line fit, labeled with its change per decade.")
+                            if st.session_state.yr_trend: palette_chiclets("Trend color", 'yr_trend_color')
+                    st.checkbox("Call-out on chart (e.g. 3rd wettest of 130 years)", key='yr_callout')
+                if ct == "Range Bars":
+                    labels_rg = df_clean.dropna(subset=["Start"])["Label"].astype(str).tolist()
+                    opts = [""] + list(reversed(labels_rg))
+                    if st.session_state.rg_highlight not in opts: st.session_state.rg_highlight = ""
+                    st.selectbox("Highlight row", opts, key='rg_highlight', format_func=lambda l: l or "None")
+                    st.radio("Bar direction", CHOICES['rg_orient'], key='rg_orient', horizontal=True)
+                    st.number_input("Show the last N rows (0 = all)", *RANGES['rg_last_n'], key='rg_last_n',
+                                    help="More than about 40 bars get too thin to read on air.")
+                    st.radio("Labels on bars", CHOICES['rg_labels'], key='rg_labels', horizontal=True,
+                             help='Ends: "Apr 15 · Oct 30". Length: "198 days" (or the difference for numbers).')
+                    if st.session_state.rg_labels != "None":
+                        st.radio("Label position", CHOICES['rg_label_pos'], key='rg_label_pos', horizontal=True,
+                                 help="Above the bar (beside it for vertical bars) keeps the labels off the bar and track.")
+                    palette_chiclets("Bar color", 'rg_color', BAR_PALETTE)
+                    palette_chiclets("Highlight color", 'rg_hl_color', BAR_PALETTE)
+                    st.checkbox("Track behind the bars", key='rg_track',
+                                help="The whole scale as a muted bar behind each row (for dates, January to December), "
+                                     "so each range reads as part of the whole.")
+                    if st.session_state.rg_track:
+                        palette_chiclets("Track color", 'rg_track_color')
+                        st.slider("Track opacity", *RANGES['rg_track_alpha'], key='rg_track_alpha')
+                    has_normal = "Normal" in df_clean and df_clean["Normal"].notna().any()
+                    has_dots = any(c.startswith("Dot ") and df_clean[c].notna().any() for c in df_clean.columns)
+                    if has_normal:
+                        st.checkbox("Normal tick", key='rg_normal')
+                        if st.session_state.rg_normal:
+                            palette_chiclets("Tick color", 'rg_normal_color')
+                            st.checkbox("Label the tick (Normal 5.1\")", key='rg_normal_label')
+                    if has_dots:
+                        st.radio("Dot colors", CHOICES['rg_dot_mode'], key='rg_dot_mode', horizontal=True,
+                                 help="One color for every dot, or a different color for each year.")
+                        if st.session_state.rg_dot_mode == "One color":
+                            palette_chiclets("Dot color", 'rg_dot_color', DOT_PALETTE)
+                        else:
+                            years = [y.strip() for y in st.session_state.rg_dot_years.split(",")]
+                            for n in range(1, 6):
+                                if f"Dot {n}" in df_clean and df_clean[f"Dot {n}"].notna().any():
+                                    year = years[n - 1] if n - 1 < len(years) and years[n - 1] else f"dot {n}"
+                                    palette_chiclets(f"Color for {year}", f"rg_dot_c{n}", DOT_PALETTE)
+                        st.radio("Label the dots with their year", CHOICES['rg_dot_labels'], key='rg_dot_labels', horizontal=True)
+                        st.text_input("Dot years (oldest first, separated by commas)", key='rg_dot_years',
+                                      help="Filled in from the station data; type your own to relabel the dots.")
+                    st.checkbox("Average start and end lines", key='rg_avg_lines')
+                    if st.session_state.rg_avg_lines: palette_chiclets("Average line color", 'rg_avg_color')
+                    st.checkbox("Call-out on chart (e.g. 198 days)", key='rg_callout')
 
-    with tabs[1]:
-        st.caption("Weather Impact 2.0 palette only. Text, axes, data labels and call-outs are WI Navy for Max's "
-                   "white background.")
-        if not is_preset:
-            bar_options = BAR_PALETTE if ct == "Bar" else CHART_PALETTE  # Gradients are for bars only
-            palette_chiclets("Series 1", 'last_c1', bar_options)
-            if st.session_state.show_v2:
-                palette_chiclets("Series 2", 'last_c2', bar_options)
-            st.divider()
-            labels = df_clean["Label"].tolist()
-            st.session_state.highlight_idxs = [i for i in st.session_state.highlight_idxs if i < len(labels)]
-            st.multiselect("Highlight Points", list(range(len(labels))), key='highlight_idxs',
-                           format_func=lambda i: highlight_option_label(i, labels), placeholder="None",
-                           help="Draws these points (Series 1) in the highlight color.")
-            palette_chiclets("Highlight", 'highlight_color', bar_options)
-        else:
-            st.caption("Chart colors for presets are in Preset Options.")
+        with tabs[1]:
+            st.caption("Weather Impact 2.0 palette only. Text, axes, data labels and call-outs are WI Navy for Max's "
+                       "white background.")
+            if not is_preset:
+                bar_options = BAR_PALETTE if ct == "Bar" else CHART_PALETTE  # Gradients are for bars only
+                palette_chiclets("Series 1", 'last_c1', bar_options)
+                if st.session_state.show_v2:
+                    palette_chiclets("Series 2", 'last_c2', bar_options)
+                st.divider()
+                labels = df_clean["Label"].tolist()
+                st.session_state.highlight_idxs = [i for i in st.session_state.highlight_idxs if i < len(labels)]
+                st.multiselect("Highlight Points", list(range(len(labels))), key='highlight_idxs',
+                               format_func=lambda i: highlight_option_label(i, labels), placeholder="None",
+                               help="Draws these points (Series 1) in the highlight color.")
+                palette_chiclets("Highlight", 'highlight_color', bar_options)
+            else:
+                st.caption("Chart colors for presets are in Preset Options.")
 
-    with tabs[2]:
-        if ct in dio.DATED_TYPES:
-            st.caption("Value labels aren't drawn on this chart; the font settings apply to the call-out.")
-        elif ct == "Range Bars":
-            st.caption('Choose the labels on the bars under ★ Preset Options ("Labels on bars").')
-        else:
-            st.checkbox("Show Values on Chart", key='show_values')
-            if st.session_state.show_values and (ct == "Bar" or (ct == "Year Ranking" and st.session_state.yr_style == "Bars")):
-                st.radio("Label position", CHOICES['value_pos'], key='value_pos', horizontal=True,
-                         format_func=lambda k: {"End": "Past the end", "Inside": "Inside the bar"}[k],
-                         help="Inside labels are White or WI Navy, whichever reads better on the bar. A bar too short "
-                              "for its label gets it past the end.")
-        st.slider("Data Label Font Size", *RANGES['value_sz'], key='value_sz')
-        st.radio("Values are", CHOICES['value_kind'], key='value_kind', horizontal=True,
-                 format_func=lambda k: {"Number": "Numbers", "Date": "Dates"}[k],
-                 on_change=change_value_kind,
-                 help="Dates (e.g. a last-frost date per year) show as \"Oct 18\"; picked automatically when you paste "
-                      "or import data.")
-        if st.session_state.value_kind == "Date":
-            st.caption("Dates ignore decimal places, prefix and suffix.")
-        st.selectbox("Decimal Places", CHOICES['num_decimals'], key='num_decimals',
-                     help="Auto shows up to 3 decimals and drops trailing zeros.")
-        cp, cs = st.columns(2)
-        cp.text_input("Prefix", key='num_prefix', max_chars=TEXT_KEYS['num_prefix'], placeholder="e.g. $")
-        cs.text_input("Suffix", key='num_suffix', max_chars=TEXT_KEYS['num_suffix'], placeholder='e.g. ° % " mph')
-        st.checkbox("Thousands Separator (1,000)", key='num_thousands')
-        st.checkbox("Prefix/Suffix on Y Axis Too", key='axis_units')
+        with tabs[2]:
+            if ct in dio.DATED_TYPES:
+                st.caption("Value labels aren't drawn on this chart; the font settings apply to the call-out.")
+            elif ct == "Range Bars":
+                st.caption('Choose the labels on the bars under ★ Preset Options ("Labels on bars").')
+            else:
+                st.checkbox("Show Values on Chart", key='show_values')
+                if st.session_state.show_values and (ct == "Bar" or (ct == "Year Ranking" and st.session_state.yr_style == "Bars")):
+                    st.radio("Label position", CHOICES['value_pos'], key='value_pos', horizontal=True,
+                             format_func=lambda k: {"End": "Past the end", "Inside": "Inside the bar"}[k],
+                             help="Inside labels are White or WI Navy, whichever reads better on the bar. A bar too short "
+                                  "for its label gets it past the end.")
+            st.slider("Data Label Font Size", *RANGES['value_sz'], key='value_sz')
+            st.radio("Values are", CHOICES['value_kind'], key='value_kind', horizontal=True,
+                     format_func=lambda k: {"Number": "Numbers", "Date": "Dates"}[k],
+                     on_change=change_value_kind,
+                     help="Dates (e.g. a last-frost date per year) show as \"Oct 18\"; picked automatically when you paste "
+                          "or import data.")
+            if st.session_state.value_kind == "Date":
+                st.caption("Dates ignore decimal places, prefix and suffix.")
+            st.selectbox("Decimal Places", CHOICES['num_decimals'], key='num_decimals',
+                         help="Auto shows up to 3 decimals and drops trailing zeros.")
+            cp, cs = st.columns(2)
+            cp.text_input("Prefix", key='num_prefix', max_chars=TEXT_KEYS['num_prefix'], placeholder="e.g. $")
+            cs.text_input("Suffix", key='num_suffix', max_chars=TEXT_KEYS['num_suffix'], placeholder='e.g. ° % " mph')
+            st.checkbox("Thousands Separator (1,000)", key='num_thousands')
+            st.checkbox("Prefix/Suffix on Y Axis Too", key='axis_units')
 
-    with tabs[3]:
-        st.checkbox("Automatic Y Interval", key='y_auto', help="Picks a round interval with about 10 or fewer steps.")
-        if not st.session_state.y_auto:
-            st.number_input("Y Interval", min_value=RANGES['y_step'][0], max_value=RANGES['y_step'][1], key='y_step')
-        if ct != "Record & Normal Band":
-            st.checkbox("Force Y Axis to Start at 0", key='y_start_zero')
-        if st.session_state.value_kind == "Number":
-            cmin, cmax = st.columns(2)
-            cmin.number_input("Y minimum", value=None, key='y_min', placeholder="Auto", format="%g",
-                              help="Fix the bottom of the value axis, e.g. 0. Leave blank for automatic.")
-            cmax.number_input("Y maximum", value=None, key='y_max', placeholder="Auto", format="%g",
-                              help="Fix the top of the value axis, e.g. 100 for a percent, so bars compare from "
-                                   "graphic to graphic. Leave blank for automatic.")
-            lo, hi = st.session_state.y_min, st.session_state.y_max
-            if lo is not None and hi is not None and lo >= hi:
-                st.caption("⚠️ The minimum must be below the maximum; using the automatic range.")
-        st.slider("Y Axis Value Size", *RANGES['y_sz'], key='y_sz')
-        if ct in dio.DATED_TYPES:
-            st.selectbox("Date Labels", CHOICES['date_labels'], key='date_labels',
-                         help="Auto uses month names for periods longer than about two months.")
-        if ct not in dio.DATED_TYPES:
-            st.selectbox("X Axis Labels", CHOICES['x_label_every'], key='x_label_every',
-                         help="Which bars get a label. The year options pick labels by their year "
-                              "(e.g. 1880, 1885, 1890); a highlighted bar always keeps its label. If labels "
-                              "crowd, pick a wider spacing, a smaller X label size, or rotate them.")
-        st.slider("X Axis Label Size", *RANGES['x_sz'], key='x_sz')
-        st.slider("X Label Rotation (Degrees)", *RANGES['x_rot'], key='x_rot')
-        if not horizontal_chart():
-            st.checkbox("Navy strip behind X axis labels", key='x_label_band',
-                        help="White labels on a WI Navy strip under the chart, as on Weather Impact bar graphics.")
+        with tabs[3]:
+            st.checkbox("Automatic Y Interval", key='y_auto', help="Picks a round interval with about 10 or fewer steps.")
+            if not st.session_state.y_auto:
+                st.number_input("Y Interval", min_value=RANGES['y_step'][0], max_value=RANGES['y_step'][1], key='y_step')
+            if ct != "Record & Normal Band":
+                st.checkbox("Force Y Axis to Start at 0", key='y_start_zero')
+            if st.session_state.value_kind == "Number":
+                cmin, cmax = st.columns(2)
+                cmin.number_input("Y minimum", value=None, key='y_min', placeholder="Auto", format="%g",
+                                  help="Fix the bottom of the value axis, e.g. 0. Leave blank for automatic.")
+                cmax.number_input("Y maximum", value=None, key='y_max', placeholder="Auto", format="%g",
+                                  help="Fix the top of the value axis, e.g. 100 for a percent, so bars compare from "
+                                       "graphic to graphic. Leave blank for automatic.")
+                lo, hi = st.session_state.y_min, st.session_state.y_max
+                if lo is not None and hi is not None and lo >= hi:
+                    st.caption("⚠️ The minimum must be below the maximum; using the automatic range.")
+            st.slider("Y Axis Value Size", *RANGES['y_sz'], key='y_sz')
+            if ct in dio.DATED_TYPES:
+                st.selectbox("Date Labels", CHOICES['date_labels'], key='date_labels',
+                             help="Auto uses month names for periods longer than about two months.")
+            if ct not in dio.DATED_TYPES:
+                st.selectbox("X Axis Labels", CHOICES['x_label_every'], key='x_label_every',
+                             help="Which bars get a label. The year options pick labels by their year "
+                                  "(e.g. 1880, 1885, 1890); a highlighted bar always keeps its label. If labels "
+                                  "crowd, pick a wider spacing, a smaller X label size, or rotate them.")
+            st.slider("X Axis Label Size", *RANGES['x_sz'], key='x_sz')
+            st.slider("X Label Rotation (Degrees)", *RANGES['x_rot'], key='x_rot')
+            if not horizontal_chart():
+                st.checkbox("Navy strip behind X axis labels", key='x_label_band',
+                            help="White labels on a WI Navy strip under the chart, as on Weather Impact bar graphics.")
 
-    with tabs[4]:
-        st.checkbox("Show Gridlines", key='grid_show')
-        if st.session_state.grid_show:
-            palette_chiclets("Gridline color", 'grid_color', GRID_PALETTE)
-            st.slider("Opacity", *RANGES['grid_alpha'], key='grid_alpha')
-            st.slider("Thickness", *RANGES['grid_width'], step=0.1, key='grid_width')
-            st.selectbox("Style", list(GRID_STYLES), key='grid_style')
+        with tabs[4]:
+            st.checkbox("Show Gridlines", key='grid_show')
+            if st.session_state.grid_show:
+                palette_chiclets("Gridline color", 'grid_color', GRID_PALETTE)
+                st.slider("Opacity", *RANGES['grid_alpha'], key='grid_alpha')
+                st.slider("Thickness", *RANGES['grid_width'], step=0.1, key='grid_width')
+                st.selectbox("Style", list(GRID_STYLES), key='grid_style')
 
 txt_col = TEXT_COLORS["WI Navy"]  # Max's backgrounds are white
 
-# --- 6. PREVIEW BACKGROUND ---
+# --- 6. PANEL & PREVIEW BACKGROUNDS ---
+st.html("<style>.st-key-panel_type, .st-key-panel_data, .st-key-panel_settings, .st-key-panel_table "
+        "{ background: #FFFFFF; } [data-testid='stMainBlockContainer'] { padding-top: 3.75rem; max-width: 1600px; }</style>")
 st.markdown("""<style> [data-testid="stImage"] { background-color: white; border-radius: 10px; padding: 20px; } </style>""", unsafe_allow_html=True)
 
 # --- 7. PREVIEW & EXPORT ---
