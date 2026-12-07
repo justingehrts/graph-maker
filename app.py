@@ -1021,6 +1021,32 @@ if not settings['y_auto'] and y_step_used > settings['y_step']:
     st.caption(f"⚠️ Y Interval {settings['y_step']:g} is too small for this data range; using {y_step_used:.3g} instead.")
 st.image(png_bytes, width="stretch")
 
+def chart_key_html(df, s):
+    """A color key for Range Bars with a Normal tick or dots, shown under the preview (it isn't part of the PNG)."""
+    if s['chart_type'] != "Range Bars": return ""
+    def swatch(color, shape="dot"):
+        ends = color.split("-")
+        fill = f"linear-gradient({ends[0]}, {ends[1]})" if len(ends) == 2 else color
+        size = {"dot": "width:14px;height:14px;border-radius:50%;border:2px solid #022E67",
+                "bar": "width:26px;height:12px;border-radius:2px", "tick": "width:5px;height:18px"}[shape]
+        return f"<span style='display:inline-block;vertical-align:middle;margin-right:6px;background:{fill};{size}'></span>"
+    items = [(swatch(s['rg_color'], "bar"), "Range (least to most)")]
+    if "Normal" in df and df["Normal"].notna().any() and s['rg_normal']:
+        items.append((swatch(s['rg_normal_color'], "tick"), "Normal"))
+    dots = [n for n in range(1, 6) if f"Dot {n}" in df and df[f"Dot {n}"].notna().any()]
+    years = [y.strip() for y in s['rg_dot_years'].split(",")]
+    names = [years[n - 1] if n - 1 < len(years) and years[n - 1] else f"Dot {n}" for n in dots]
+    if dots and s['rg_dot_mode'] == "Each year":
+        items += [(swatch(s[f"rg_dot_c{n}"]), name) for n, name in zip(dots, names)]
+    elif dots:
+        items.append((swatch(s['rg_dot_color']), "Recent years: " + ", ".join(names)))
+    if len(items) < 2: return ""
+    row = "".join(f"<span style='margin-right:22px;white-space:nowrap'>{sw}{txt}</span>" for sw, txt in items)
+    return f"<div style='font-size:15px;color:#022E67;padding:4px 0 8px'><b>Key</b> (not in the PNG): {row}</div>"
+
+key_html = chart_key_html(df_clean, settings)
+if key_html: st.markdown(key_html, unsafe_allow_html=True)
+
 # Setup export downloads side-by-side
 col_dl1, col_dl2 = st.columns(2)
 
