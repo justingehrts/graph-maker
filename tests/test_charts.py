@@ -373,3 +373,27 @@ def test_range_bars_normal_tick_and_dots(monkeypatch, orient, mode):
     assert {t.get_text() for t in ax.texts} >= {"Normal 7.6", "Normal 7", "2022", "2023", "2024"}
     off = drawn_axes(monkeypatch, "Range Bars", df, rg_normal=False, rg_dot_labels="None", **kw)
     assert len(off.lines) == len(plain.lines) and not [t for t in off.texts if t.get_text().startswith("Normal")]
+
+
+@pytest.mark.parametrize("size", [(1920, 1080), (1352, 649), (1744, 649)])
+@pytest.mark.parametrize("pos", ["On the line", "Above the bar"])
+def test_range_bar_labels_do_not_overlap(monkeypatch, size, pos):
+    """A row's "Normal" tick label stays clear of the year labels under the row above (reported on the live app)."""
+    df = pd.DataFrame({"Label": ["Dec.", "Jan.", "Feb."], "Start": [0.0, 0.0, 0.0], "End": [26.1, 19.6, 25.6],
+                       "Normal": [7.6, 7.0, 8.1], "Dot 1": [0.4, 12.5, 25.6], "Dot 2": [10.3, 10.0, 0.0],
+                       "Dot 3": [1.4, 13.5, 11.0], "Dot 4": [8.2, 12.8, 3.7], "Dot 5": [7.9, 9.0, 8.0]})
+    clashes = []
+    real = charts._finish
+    def finish(fig, ax, *a, **k):
+        save = fig.savefig
+        def check(*aa, **kk):
+            r = fig.canvas.get_renderer()
+            boxes = [(t.get_text(), t.get_window_extent(r)) for t in ax.texts if t.get_text()]
+            clashes.extend((x[0], y[0]) for i, x in enumerate(boxes) for y in boxes[i + 1:] if x[1].overlaps(y[1]))
+            return save(*aa, **kk)
+        fig.savefig = check
+        return real(fig, ax, *a, **k)
+    monkeypatch.setattr(charts, "_finish", finish)
+    draw("Range Bars", df, value_kind="Number", width=size[0], height=size[1], rg_labels="Ends", rg_label_pos=pos,
+         rg_dot_years="2021, 2022, 2023, 2024, 2025", num_suffix='"', rg_avg_lines=False)
+    assert clashes == []

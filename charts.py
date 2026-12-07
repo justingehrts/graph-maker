@@ -785,9 +785,15 @@ def render_range_bars(df, s, txt_col):
     start, end = d["Start"].tolist(), d["End"].tolist()
     colors = [s['rg_hl_color'] if l == hl else s['rg_color'] for l in d["Label"]]
     full = d["End"].notna()
-    # Labels above the bar (beside it for vertical bars) need room, so those bars are slimmer
+    dots = [c for c in d.columns if c.startswith("Dot ") and d[c].notna().any()]
+    normals = d["Normal"].tolist() if "Normal" in d and d["Normal"].notna().any() else []
+    # Labels above the bar (beside it for vertical bars) need room, so those bars are slimmer. So do the normal tick's
+    # label (above the bar) and the dots' year labels (below it): with full-width bars, one row's tick label runs into
+    # the year labels of the row above.
     above = s['rg_label_pos'] == "Above the bar" and s['rg_labels'] != "None"
-    thick = 0.4 if above else 0.7
+    tick_label = bool(normals) and s['rg_normal'] and s['rg_normal_label']
+    dot_labels = bool(dots) and s['rg_dot_labels'] != "None"
+    thick = 0.4 if (above or tick_label or dot_labels) else 0.7
     if full.any():
         _bar(ax, horizontal, d.index[full], d.loc[full, "End"] - d.loc[full, "Start"],
              [c for c, f in zip(colors, full) if f], thick, base=d.loc[full, "Start"])
@@ -796,8 +802,6 @@ def render_range_bars(df, s, txt_col):
         pts = (d.loc[open_rows, "Start"], d.index[open_rows])
         ax.scatter(*(pts if horizontal else pts[::-1]), marker="|" if horizontal else "_", s=(s['marker_size'] * 2) ** 2,
                    linewidths=4, color=[solid(c) for c, o in zip(colors, open_rows) if o], zorder=3)
-    dots = [c for c in d.columns if c.startswith("Dot ") and d[c].notna().any()]
-    normals = d["Normal"].tolist() if "Normal" in d and d["Normal"].notna().any() else []
     values = start + [e for e in end if pd.notna(e)] + [n for n in normals if pd.notna(n)]
     lo, hi = (min(values), max(values)) if values else (0.0, 10.0)
     span = (hi - lo) or 10.0
