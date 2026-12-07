@@ -89,11 +89,12 @@ iem_defaults = {
     'rg_threshold': 32.0, 'rg_max_missing': 15,
 }
 # Internal counters, bumped to reset the data editor / uploaders; never saved to project files
-internal_defaults = {'csv_uploader_key': 0, 'json_uploader_key': 0}
+internal_defaults = {'csv_uploader_key': 0, 'json_uploader_key': 0, 'view': "gallery", 'shape': "Bars",
+                     'data_choice': "Your table"}
 
 for key, val in {**state_defaults, **iem_defaults, **internal_defaults}.items():
     if key not in st.session_state: st.session_state[key] = val
-for key in {**state_defaults, **iem_defaults}:
+for key in [*state_defaults, *iem_defaults, 'shape', 'data_choice']:
     # Re-assigning keeps widget-bound values alive while their widget is hidden (e.g. Line-only controls in Bar mode)
     st.session_state[key] = st.session_state[key]
 if 'datasets' not in st.session_state:
@@ -359,6 +360,7 @@ def handle_json():
         st.session_state.autoplot_mappings.update({str(n): {str(a): str(b) for a, b in m.items()}
                                                    for n, m in p['autoplot_mappings'].items() if isinstance(m, dict)})
     st.session_state.json_uploader_key += 1
+    st.session_state.view = "editor"
     st.toast(f"Loaded project '{f.name}'")
 
 def commit_table():
@@ -535,7 +537,98 @@ def apply_autoplot(num, title, raw, targets):
     st.session_state.autoplot_mappings[str(num)] = chosen
     store_table(key, df, f"IEM autoplot #{num}: {title}", notes)
 
-# --- 4. CHART TYPE & DATA INPUT ---
+# --- 4. SHAPE, DATA & DATA INPUT ---
+# What the chart looks like (the shape) is chosen apart from where its data comes from. Each shape's data choices map
+# to the chart type that draws it; the station recipes are the climate presets.
+SHAPES = {
+    "Bars": {"desc": "Vertical or horizontal bars, one or two series, highlighted bars.",
+             "sources": {"Your table": "Bar", "Station: rank a period by year": "Year Ranking"}},
+    "Lines": {"desc": "One or two lines, or a season-to-date total against normal.",
+              "sources": {"Your table": "Line", "Station: season-to-date total vs normal": "Running Total vs Normal"}},
+    "Range bars": {"desc": "Floating start-to-end bars, with a track, a normal tick and year dots.",
+                   "sources": {"Your table": "Range Bars", "Station: freeze seasons": "Range Bars",
+                               "Station: monthly totals vs normal": "Range Bars"}},
+    "Daily climate band": {"desc": "Each day's high and low over the normal and record bands.",
+                           "sources": {"Station: daily highs and lows": "Record & Normal Band",
+                                       "Your table": "Record & Normal Band"}},
+}
+RECIPE_RG_SOURCE = {"Station: freeze seasons": "Freeze seasons", "Station: monthly totals vs normal": "Monthly totals"}
+
+def shape_for(chart_type, rg_source):
+    """(shape, data choice) for a chart type, e.g. from a loaded project."""
+    for shape, spec in SHAPES.items():
+        for choice, c in spec['sources'].items():
+            if c == chart_type and (choice.startswith("Station") or chart_type in dio.BASIC_TYPES):
+                if chart_type == "Range Bars" and RECIPE_RG_SOURCE.get(choice) != rg_source: continue
+                return shape, choice
+    return "Bars", "Your table"
+
+def uses_station():
+    return st.session_state.data_choice.startswith("Station")
+
+def switch_to(shape, choice):
+    """Show `shape` drawn from `choice`. Keeps the table on screen; Range bars keep one table per data choice."""
+    ss = st.session_state
+    k, df = ss.get('_current_table', (None, None))
+    if k is not None:
+        ss.datasets[k] = df
+        if k == "Range Bars" and ss.get('_combo'): ss.recipe_tables[ss._combo] = df
+    ss.shape, ss.data_choice = shape, choice
+    ss.chart_type = SHAPES[shape]['sources'][choice]
+    if choice in RECIPE_RG_SOURCE: ss.rg_source = RECIPE_RG_SOURCE[choice]
+    ss._combo = (shape, choice)
+    if ss.chart_type == "Range Bars" and ss._combo in ss.recipe_tables:
+        ss.datasets["Range Bars"] = ss.recipe_tables[ss._combo]
+    elif ss.chart_type == "Range Bars" and k == "Range Bars":  # Another range-bar recipe's table doesn't carry over
+        ss.datasets["Range Bars"] = dio.sample_data("Range Bars")
+        ss.table_kinds["Range Bars"] = "Date"
+    for t in ss.editor_keys: ss.editor_keys[t] += 1
+    ss.value_kind = ss.table_kinds.get(active_key(), "Number")
+    ss.view = "editor"
+
+def change_shape():
+    switch_to(st.session_state.shape, next(iter(SHAPES[st.session_state.shape]['sources'])))
+
+def change_data_choice():
+    switch_to(st.session_state.shape, st.session_state.data_choice)
+
+if 'recipe_tables' not in st.session_state: st.session_state.recipe_tables = {}
+# Keep the shape and data choice in step with the chart type (set by a loaded project, or by older sessions)
+_ss = st.session_state
+if (SHAPES.get(_ss.shape, {}).get('sources', {}).get(_ss.data_choice) != _ss.chart_type
+        or (_ss.chart_type == "Range Bars" and _ss.data_choice in RECIPE_RG_SOURCE
+            and RECIPE_RG_SOURCE[_ss.data_choice] != _ss.rg_source)):
+    _ss.shape, _ss.data_choice = shape_for(_ss.chart_type, _ss.rg_source)
+_ss._combo = (_ss.shape, _ss.data_choice)
+
+@st.cache_data(show_spinner=False)
+def shape_thumbnail(shape):
+    """A small render of each shape's sample chart for the gallery."""
+    ct = next(iter(SHAPES[shape]['sources'].values()))
+    df = dio.sample_data(dio.schema_key(ct))
+    s = dict(state_defaults, chart_type=ct, width=480, height=270, x_sz=11, y_sz=11, value_sz=10, line_width=3,
+             marker_size=4, x_label_band=False, show_values=False, value_kind="Date" if ct == "Range Bars" else "Number",
+             rg_last_n=6, rg_track=True, rg_avg_lines=False, x_label_every="Auto")
+    return charts.render(df, s, TEXT_COLORS["WI Navy"])[0]
+
+if st.session_state.view == "gallery":
+    st.title("Graph Maker")
+    st.write("**What should it look like?** Pick a shape. You choose the data next: your own table, or ready-made "
+             "station recipes.")
+    for col, shape in zip(st.columns(len(SHAPES), gap="medium"), SHAPES):
+        with col.container(border=True, height="stretch"):
+            st.image(shape_thumbnail(shape), width="stretch")
+            st.markdown(f"**{shape}**  \n{SHAPES[shape]['desc']}")
+            recipes = [c.removeprefix("Station: ") for c in SHAPES[shape]['sources'] if c.startswith("Station")]
+            st.caption("Station recipes: " + " · ".join(recipes))
+            st.button(f"Use {shape.lower()}", key=f"pick_{shape}", type="primary", width="stretch",
+                      on_click=switch_to, args=(shape, next(iter(SHAPES[shape]['sources']))))
+    c1, c2 = st.columns(2)
+    c1.button("Back to the current graphic", on_click=lambda: st.session_state.update(view="editor"))
+    c2.file_uploader("💾 Open a saved project", type=['json'],
+                     key=f"json_uploader_{st.session_state.json_uploader_key}", on_change=handle_json)
+    st.stop()
+
 def chart_type_label(c):
     return {"Running Total vs Normal": "★ Running Total", "Record & Normal Band": "★ Climo Band",
             "Year Ranking": "★ Year Ranking", "Range Bars": "★ Range Bars"}.get(c, c)
@@ -543,13 +636,18 @@ def chart_type_label(c):
 ct = st.session_state.chart_type
 key = active_key()
 is_preset = ct in dio.PRESET_TYPES
-# Chart type decides which table and options appear, so it sits above the data rather than in the styling sidebar
-st.radio("Chart Type", dio.CHART_TYPES, key='chart_type', format_func=chart_type_label, horizontal=True,
-         on_change=commit_table, help="★ Presets are climate charts that can pull official station data from ACIS.")
-st.caption(dio.DESCRIPTIONS[ct])
+# Shape, then where its data comes from: together they decide which table and options appear
+cs, cd, cg = st.columns([3, 2, 1], vertical_alignment="bottom")
+cs.radio("Shape", list(SHAPES), key='shape', horizontal=True, on_change=change_shape)
+cd.selectbox("Data", list(SHAPES[st.session_state.shape]['sources']), key='data_choice', on_change=change_data_choice,
+             help="Your own table (typed, pasted or imported), or a station recipe that builds the table from ACIS.")
+cg.button("All shapes", on_click=lambda: st.session_state.update(view="gallery"), width="stretch")
+st.caption(SHAPES[st.session_state.shape]['desc'] + " " + (
+    "Pick a station and build the table under the station data, or edit it below." if uses_station()
+    else "Type, paste or import your table below."))
 st.subheader("Data Input")
 
-if is_preset:
+if is_preset and uses_station():
     source = st.session_state.data_source
     with st.expander(f"🛰️ Station data from {SOURCES[source]}", expanded=True):
         cs, cn = st.columns([1, 3])
@@ -617,9 +715,6 @@ if is_preset:
                 st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True,
                          help="IEM's #113 plot uses averages over the full record; pick Full record to match it.")
             elif ct == "Range Bars":
-                st.radio("Build", CHOICES['rg_source'], key='rg_source', horizontal=True,
-                         help="Freeze seasons: first and last freeze dates each year. Monthly totals: each month's "
-                              "least and most rain or snow, with the normal and recent years marked.")
                 if ss.rg_source == "Monthly totals":
                     c1, c2, c3 = st.columns(3)
                     c1.selectbox("Variable", CHOICES['rg_mvar'], key='rg_mvar')

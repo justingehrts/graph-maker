@@ -34,11 +34,29 @@ def fake_iem(monkeypatch):
 
 def new(**state):
     at = AppTest.from_file(APP, default_timeout=90)
+    state.setdefault("view", "editor")  # Straight to the editor; the gallery has its own tests
     for k, v in state.items():
         at.session_state[k] = v
     at.run()
     return at
 
+
+
+CHART_CHOICES = {"Bar": ("Bars", "Your table"), "Line": ("Lines", "Your table"),
+                 "Year Ranking": ("Bars", "Station: rank a period by year"),
+                 "Running Total vs Normal": ("Lines", "Station: season-to-date total vs normal"),
+                 "Record & Normal Band": ("Daily climate band", "Station: daily highs and lows"),
+                 "Range Bars": ("Range bars", "Station: freeze seasons")}
+
+
+def set_chart(at, chart_type):
+    """Pick the shape and data choice that draw `chart_type` (the chart type radio became these two controls)."""
+    shape, choice = CHART_CHOICES[chart_type]
+    if at.session_state.shape != shape:
+        widget(at, "radio", "Shape").set_value(shape).run()
+    if at.session_state.data_choice != choice:
+        widget(at, "selectbox", "Data").set_value(choice).run()
+    return at
 
 def problems(at):
     return [e.message for e in at.exception] + [e.value for e in at.error]
@@ -71,10 +89,10 @@ def test_canvas_size_presets():
 
 def test_hidden_controls_keep_their_values():
     at = new()
-    widget(at, "radio", "Chart Type").set_value("Line").run()
+    set_chart(at, "Line")
     widget(at, "slider", "Line Thickness").set_value(20).run()
-    widget(at, "radio", "Chart Type").set_value("Bar").run()
-    widget(at, "radio", "Chart Type").set_value("Line").run()
+    set_chart(at, "Bar")
+    set_chart(at, "Line")
     assert at.session_state.line_width == 20 and problems(at) == []
 
 
@@ -109,18 +127,18 @@ def test_paste_with_extra_and_duplicate_columns():
 @pytest.mark.parametrize("chart", ["Running Total vs Normal", "Record & Normal Band", "Year Ranking"])
 def test_presets_render_sample_data(chart):
     at = new()
-    widget(at, "radio", "Chart Type").set_value(chart).run()
+    set_chart(at, chart)
     assert problems(at) == []
     assert any(m.value.startswith("**") for m in at.markdown)  # The summary line
 
 
 def test_switching_chart_types_keeps_each_table():
     at = new()
-    widget(at, "radio", "Chart Type").set_value("Year Ranking").run()
+    set_chart(at, "Year Ranking")
     at.text_area[0].input("Year\tValue\n2001\t5\n2002\t7\n").run()
     widget(at, "button", "Use pasted data").click().run()
-    widget(at, "radio", "Chart Type").set_value("Bar").run()
-    widget(at, "radio", "Chart Type").set_value("Year Ranking").run()
+    set_chart(at, "Bar")
+    set_chart(at, "Year Ranking")
     assert at.session_state.datasets["Year Ranking"]["Year"].tolist() == ["2001", "2002"]
     assert at.session_state.datasets["Basic"]["Label"].iloc[0] == "Mon"
 
@@ -237,7 +255,7 @@ XMACIS_LAST = (FIX / "xmacis_last_date_by_year.txt").read_text()
 
 def test_date_values_in_year_ranking():
     at = new()
-    widget(at, "radio", "Chart Type").set_value("Year Ranking").run()
+    set_chart(at, "Year Ranking")
     at.text_area[0].input(XMACIS_LAST).run()
     widget(at, "button", "Use pasted data").click().run()
     assert problems(at) == []
@@ -341,7 +359,7 @@ def test_x_axis_label_choices():
     for mode in ("Years ending in 0 or 5", "Every label"):
         widget(at, "selectbox", "X Axis Labels").set_value(mode).run()
         assert problems(at) == []
-    widget(at, "radio", "Chart Type").set_value("Year Ranking").run()
+    set_chart(at, "Year Ranking")
     widget(at, "selectbox", "X Axis Labels").set_value("Years ending in 0").run()
     assert problems(at) == []
 
@@ -369,7 +387,7 @@ def test_bar_direction_options():
     at = new()
     widget(at, "radio", "Bar direction").set_value("Horizontal").run()
     assert problems(at) == []
-    widget(at, "radio", "Chart Type").set_value("Year Ranking").run()
+    set_chart(at, "Year Ranking")
     widget(at, "radio", "Order").set_value("Sorted").run()
     widget(at, "radio", "Bar direction").set_value("Horizontal").run()
     assert problems(at) == [] and any("trend line is available with vertical" in c.value for c in at.caption) is False
@@ -408,7 +426,7 @@ def test_gradients_are_offered_for_bars_only():
     assert len(chips(at, "last_c1")) == len(PALETTE) + 3
     chips(at, "last_c1")[len(PALETTE)].click().run()  # Navy Gradient
     assert at.session_state.last_c1 == "#045EA8-#022E67" and problems(at) == []
-    widget(at, "radio", "Chart Type").set_value("Line").run()
+    set_chart(at, "Line")
     assert len(chips(at, "last_c1")) == len(PALETTE) and problems(at) == []  # The line uses WI Navy
 
 
@@ -416,7 +434,7 @@ def test_label_position_inside():
     at = new(show_values=True)
     widget(at, "radio", "Label position").set_value("Inside").run()
     assert at.session_state.value_pos == "Inside" and problems(at) == []
-    widget(at, "radio", "Chart Type").set_value("Line").run()
+    set_chart(at, "Line")
     assert not [r for r in at.radio if r.label == "Label position"]
 
 
@@ -490,10 +508,10 @@ def test_running_total_from_a_meteorological_start(start, year, through, first):
 
 def test_climo_band_name():
     at = new()
-    options = widget(at, "radio", "Chart Type").options
-    assert "★ Climo Band" in options and "★ Record Band" not in options
+    options = widget(at, "radio", "Shape").options
+    assert "Daily climate band" in options and "★ Record Band" not in options
     at = new(chart_type="Record & Normal Band")  # The saved name inside projects is unchanged
-    assert any(m.value.startswith("Daily climatology:") for m in at.caption) and problems(at) == []
+    assert any(m.value.startswith("Each day's high and low") for m in at.caption) and problems(at) == []
 
 
 def test_range_bars_monthly_totals_from_station_data(monkeypatch):
@@ -544,3 +562,53 @@ def test_range_bars_key_is_on_screen_not_in_the_png(monkeypatch):
     assert all(f">{y}</span>" in key() for y in years) and key().count("border-radius:50%") == 5
     widget(at, "checkbox", "Normal tick").set_value(False).run()
     assert "Normal<" not in key() and problems(at) == []
+
+
+def test_gallery_first_then_editor():
+    at = AppTest.from_file(APP, default_timeout=90)
+    at.run()
+    assert problems(at) == [] and any("What should it look like?" in m.value for m in at.markdown)
+    assert [b.label for b in at.button if b.label.startswith("Use ")] == [
+        "Use bars", "Use lines", "Use range bars", "Use daily climate band"]
+    assert not [r for r in at.radio if r.label == "Shape"]  # No editor yet
+    widget(at, "button", "Use range bars").click().run()
+    assert at.session_state.view == "editor" and at.session_state.chart_type == "Range Bars"
+    assert at.session_state.data_choice == "Your table" and problems(at) == []
+    assert not [e for e in at.expander if e.label.startswith("🛰️ Station data")]  # Your table: no station panel
+    widget(at, "button", "All shapes").click().run()
+    assert any("What should it look like?" in m.value for m in at.markdown)
+    widget(at, "button", "Back to the current graphic").click().run()
+    assert at.session_state.chart_type == "Range Bars" and at.session_state.view == "editor"
+
+
+def test_shape_and_data_choices_map_to_chart_types():
+    at = new()
+    for chart_type, (shape, choice) in CHART_CHOICES.items():
+        set_chart(at, chart_type)
+        assert at.session_state.chart_type == chart_type and problems(at) == [], chart_type
+        station_panel = [e for e in at.expander if e.label.startswith("🛰️ Station data")]
+        assert bool(station_panel) == choice.startswith("Station"), chart_type
+    widget(at, "selectbox", "Data").set_value("Station: monthly totals vs normal").run()
+    assert at.session_state.rg_source == "Monthly totals" and problems(at) == []
+    assert widget(at, "selectbox", "Data").options == ["Your table", "Station: freeze seasons",
+                                                       "Station: monthly totals vs normal"]
+
+
+def test_range_bar_data_choices_keep_their_own_tables():
+    at = new()
+    set_chart(at, "Range Bars")
+    widget(at, "selectbox", "Data").set_value("Your table").run()
+    at.text_area[0].input("Label\tStart\tEnd\nA\t1\t5\nB\t2\t9\n").run()
+    widget(at, "button", "Use pasted data").click().run()
+    assert at.session_state.datasets["Range Bars"]["Label"].tolist() == ["A", "B"]
+    widget(at, "selectbox", "Data").set_value("Station: freeze seasons").run()
+    assert at.session_state.datasets["Range Bars"]["Label"].tolist() != ["A", "B"]
+    widget(at, "selectbox", "Data").set_value("Your table").run()
+    assert at.session_state.datasets["Range Bars"]["Label"].tolist() == ["A", "B"] and problems(at) == []
+
+
+def test_loaded_project_picks_its_shape():
+    at = new(chart_type="Year Ranking")
+    assert (at.session_state.shape, at.session_state.data_choice) == ("Bars", "Station: rank a period by year")
+    at = new(chart_type="Range Bars", rg_source="Monthly totals")
+    assert at.session_state.data_choice == "Station: monthly totals vs normal" and problems(at) == []
