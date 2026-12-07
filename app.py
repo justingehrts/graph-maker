@@ -637,182 +637,191 @@ ct = st.session_state.chart_type
 key = active_key()
 is_preset = ct in dio.PRESET_TYPES
 # Shape, then where its data comes from: together they decide which table and options appear
-cs, cd, cg = st.columns([3, 2, 1], vertical_alignment="bottom")
-cs.radio("Chart type", list(SHAPES), key='shape', horizontal=True, on_change=change_shape)
-cd.selectbox("Data", list(SHAPES[st.session_state.shape]['sources']), key='data_choice', on_change=change_data_choice,
-             help="Your own table (typed, pasted or imported), or a station recipe that builds the table from ACIS.")
-cg.button("All chart types", on_click=lambda: st.session_state.update(view="gallery"), width="stretch")
-st.caption(SHAPES[st.session_state.shape]['desc'] + " " + (
-    "Pick a station and build the table under the station data, or edit it below." if uses_station()
-    else "Type, paste or import your table below."))
-st.subheader("Data Input")
+# Top bar, then the editor's three panels: data on the left, preview and table in the middle, settings on the right
+tb = st.columns([5, 1.2, 1.2, 1.2], vertical_alignment="center")
+tb[0].markdown(f"### Graph Maker &nbsp;<span style='font-size:15px;font-weight:500;color:#5B6576'>/ {st.session_state.shape} · "
+               f"{st.session_state.data_choice}</span>", unsafe_allow_html=True)
+tb[1].button("All chart types", on_click=lambda: st.session_state.update(view="gallery"), width="stretch")
+top_save, top_png = tb[2].container(), tb[3].container()
+left, center, right = st.columns([1.1, 2.6, 1.3], gap="medium")
+with left:
+    st.radio("Chart type", list(SHAPES), key='shape', on_change=change_shape)
+    st.selectbox("Data", list(SHAPES[st.session_state.shape]['sources']), key='data_choice', on_change=change_data_choice,
+                 help="Your own table (typed, pasted or imported), or a station recipe that builds the table from ACIS.")
+    st.caption(SHAPES[st.session_state.shape]['desc'] + " " + (
+        "Pick a station and build the table under the station data, or edit it below." if uses_station()
+        else "Type, paste or import your table below."))
+    st.subheader("Data Input")
 
-if is_preset and uses_station():
-    source = st.session_state.data_source
-    with st.expander(f"🛰️ Station data from {SOURCES[source]}", expanded=True):
-        cs, cn = st.columns([1, 3])
-        cs.selectbox("State", iem.STATES, key='iem_state')
-        stations, daily, ncei_ids, failed = None, None, {}, None
-        try:
-            stations = load_stations(st.session_state.iem_state, source)
-        except iem.IEMError as e:
-            failed = str(e)
-        if stations is not None:
-            ids = stations["id"].tolist()
-            labels = dict(zip(stations["id"], stations["label"]))
-            if "ncei91" in stations: ncei_ids = dict(zip(stations["id"], stations["ncei91"]))
-            if st.session_state.iem_station not in ids: st.session_state.iem_station = None
-            cn.selectbox("Station", ids, key='iem_station', format_func=lambda i: labels.get(i, i),
-                         placeholder="Choose a station (type to search)",
-                         help="'Area' stations are the long-term threaded records for a city.")
-        if st.session_state.iem_station:
+    if is_preset and uses_station():
+        source = st.session_state.data_source
+        with st.expander(f"🛰️ Station data from {SOURCES[source]}", expanded=True):
+            cs, cn = st.columns([1, 3])
+            cs.selectbox("State", iem.STATES, key='iem_state')
+            stations, daily, ncei_ids, failed = None, None, {}, None
             try:
-                daily = load_daily(st.session_state.iem_station, st.session_state.iem_state, source)
+                stations = load_stations(st.session_state.iem_state, source)
             except iem.IEMError as e:
                 failed = str(e)
-        if failed:
-            st.error(failed)
-        if source == "ACIS" and failed:
-            st.caption("The Iowa Environmental Mesonet has the same station records, but its numbers can differ "
-                       "slightly from the official NWS ones.")
-            st.button("Use IEM data instead", on_click=switch_source, args=("IEM",))
-        elif source == "IEM":
-            st.caption("⚠️ Using the Iowa Environmental Mesonet: numbers can differ slightly from the official NWS ones.")
-            st.button("Back to ACIS (official)", on_click=switch_source, args=("ACIS",))
-        if daily is not None and not daily.empty:
-            first, last = daily.index.min().date(), daily.index.max().date()
-            station_label = f"{daily.attrs.get('station_name') or st.session_state.iem_station} ({st.session_state.iem_station})"
-            st.caption(f"{station_label}: daily data {first:%b} {first.day}, {first.year} – {last:%b} {last.day}, {last.year}")
-            years = list(range(last.year, first.year - 1, -1))
-            ss = st.session_state
-            if ct == "Running Total vs Normal":
-                c1, c2, c3 = st.columns(3)
-                c1.radio("Variable", ["Rain", "Snow"], key='rt_var', horizontal=True)
-                c2.selectbox("Season starts", list(RT_STARTS), key='rt_start',
-                             help="Snow seasons usually start Jul 1; water years Oct 1. Mar 1, Jun 1, Sep 1 and Dec 1 start the "
-                                  "meteorological seasons; pick a \"Through\" date to stop at the season's end.")
-                if ss.rt_year not in years: ss.rt_year = years[0]
-                start_month = RT_STARTS[ss.rt_start][0]
-                c3.selectbox("Season", years, key='rt_year', format_func=lambda y: iem.season_label(y, start_month))
-                c1, c2, c3 = st.columns(3)
-                c1.checkbox("Through the latest data", key='rt_to_latest')
-                if not ss.rt_to_latest:
-                    ss.rt_end = min(max(ss.rt_end, first), last)
-                    c2.date_input("Through", key='rt_end', min_value=first, max_value=last)
-                c3.checkbox("Show the normal for the rest of the season", key='rt_extend')
-                st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True)
-            elif ct == "Record & Normal Band":
-                c1, c2, c3 = st.columns(3)
-                c1.radio("Period", RB_MODES, key='rb_mode')
-                if ss.rb_mode == "Date range":
-                    year_end = date(last.year, 12, 31)  # Normals and records can run past the latest data
-                    ss.rb_range = tuple(min(max(d, first), year_end) for d in ss.rb_range)
-                    c2.date_input("Dates", key='rb_range', min_value=first, max_value=year_end)
-                else:
-                    if ss.rb_mode == "Month": c2.selectbox("Month", MONTHS, key='rb_month')
-                    if ss.rb_year not in years: ss.rb_year = years[0]
-                    c3.selectbox("Year", years, key='rb_year')
-                st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True,
-                         help="IEM's #113 plot uses averages over the full record; pick Full record to match it.")
-            elif ct == "Range Bars":
-                if ss.rg_source == "Monthly totals":
+            if stations is not None:
+                ids = stations["id"].tolist()
+                labels = dict(zip(stations["id"], stations["label"]))
+                if "ncei91" in stations: ncei_ids = dict(zip(stations["id"], stations["ncei91"]))
+                if st.session_state.iem_station not in ids: st.session_state.iem_station = None
+                cn.selectbox("Station", ids, key='iem_station', format_func=lambda i: labels.get(i, i),
+                             placeholder="Choose a station (type to search)",
+                             help="'Area' stations are the long-term threaded records for a city.")
+            if st.session_state.iem_station:
+                try:
+                    daily = load_daily(st.session_state.iem_station, st.session_state.iem_state, source)
+                except iem.IEMError as e:
+                    failed = str(e)
+            if failed:
+                st.error(failed)
+            if source == "ACIS" and failed:
+                st.caption("The Iowa Environmental Mesonet has the same station records, but its numbers can differ "
+                           "slightly from the official NWS ones.")
+                st.button("Use IEM data instead", on_click=switch_source, args=("IEM",))
+            elif source == "IEM":
+                st.caption("⚠️ Using the Iowa Environmental Mesonet: numbers can differ slightly from the official NWS ones.")
+                st.button("Back to ACIS (official)", on_click=switch_source, args=("ACIS",))
+            if daily is not None and not daily.empty:
+                first, last = daily.index.min().date(), daily.index.max().date()
+                station_label = f"{daily.attrs.get('station_name') or st.session_state.iem_station} ({st.session_state.iem_station})"
+                st.caption(f"{station_label}: daily data {first:%b} {first.day}, {first.year} – {last:%b} {last.day}, {last.year}")
+                years = list(range(last.year, first.year - 1, -1))
+                ss = st.session_state
+                if ct == "Running Total vs Normal":
                     c1, c2, c3 = st.columns(3)
-                    c1.selectbox("Variable", CHOICES['rg_mvar'], key='rg_mvar')
-                    c2.selectbox("Months", CHOICES['rg_mperiod'], key='rg_mperiod')
-                    if ss.rg_mperiod == "One month": c3.selectbox("Month", MONTHS, key='rg_mmonth')
-                    c4, c5 = st.columns(2)
-                    c4.number_input("Recent years to mark with dots (0–5)", *RANGES['rg_ndots'], key='rg_ndots')
-                    c5.number_input("Leave out years missing more than this many days", 0, 31, key='rg_mmissing')
-                    st.caption("Each bar runs from the least to the most the month has ever totaled at this station; the "
-                               "tick is the normal and the dots are the most recent years that have the month complete.")
+                    c1.radio("Variable", ["Rain", "Snow"], key='rt_var', horizontal=True)
+                    c2.selectbox("Season starts", list(RT_STARTS), key='rt_start',
+                                 help="Snow seasons usually start Jul 1; water years Oct 1. Mar 1, Jun 1, Sep 1 and Dec 1 start the "
+                                      "meteorological seasons; pick a \"Through\" date to stop at the season's end.")
+                    if ss.rt_year not in years: ss.rt_year = years[0]
+                    start_month = RT_STARTS[ss.rt_start][0]
+                    c3.selectbox("Season", years, key='rt_year', format_func=lambda y: iem.season_label(y, start_month))
+                    c1, c2, c3 = st.columns(3)
+                    c1.checkbox("Through the latest data", key='rt_to_latest')
+                    if not ss.rt_to_latest:
+                        ss.rt_end = min(max(ss.rt_end, first), last)
+                        c2.date_input("Through", key='rt_end', min_value=first, max_value=last)
+                    c3.checkbox("Show the normal for the rest of the season", key='rt_extend')
+                    st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True)
+                elif ct == "Record & Normal Band":
+                    c1, c2, c3 = st.columns(3)
+                    c1.radio("Period", RB_MODES, key='rb_mode')
+                    if ss.rb_mode == "Date range":
+                        year_end = date(last.year, 12, 31)  # Normals and records can run past the latest data
+                        ss.rb_range = tuple(min(max(d, first), year_end) for d in ss.rb_range)
+                        c2.date_input("Dates", key='rb_range', min_value=first, max_value=year_end)
+                    else:
+                        if ss.rb_mode == "Month": c2.selectbox("Month", MONTHS, key='rb_month')
+                        if ss.rb_year not in years: ss.rb_year = years[0]
+                        c3.selectbox("Year", years, key='rb_year')
+                    st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True,
+                             help="IEM's #113 plot uses averages over the full record; pick Full record to match it.")
+                elif ct == "Range Bars":
+                    if ss.rg_source == "Monthly totals":
+                        c1, c2, c3 = st.columns(3)
+                        c1.selectbox("Variable", CHOICES['rg_mvar'], key='rg_mvar')
+                        c2.selectbox("Months", CHOICES['rg_mperiod'], key='rg_mperiod')
+                        if ss.rg_mperiod == "One month": c3.selectbox("Month", MONTHS, key='rg_mmonth')
+                        c4, c5 = st.columns(2)
+                        c4.number_input("Recent years to mark with dots (0–5)", *RANGES['rg_ndots'], key='rg_ndots')
+                        c5.number_input("Leave out years missing more than this many days", 0, 31, key='rg_mmissing')
+                        st.caption("Each bar runs from the least to the most the month has ever totaled at this station; the "
+                                   "tick is the normal and the dots are the most recent years that have the month complete.")
+                    else:
+                        c1, c2 = st.columns(2)
+                        c1.number_input("Freeze threshold (°F)", -40.0, 60.0, step=1.0, key='rg_threshold',
+                                        help="32° for a freeze, 28° for a hard freeze. Lows at the threshold count.")
+                        c2.number_input("Leave out years missing more than this many lows", 0, 90, key='rg_max_missing')
+                        st.caption("Builds the growing season for every year: the last spring low (Jan–Jun) and the first fall "
+                                   "low (Jul–Dec) at or below the threshold, e.g. 32° and below. Pick how many years to show "
+                                   "under ★ Preset Options.")
                 else:
-                    c1, c2 = st.columns(2)
-                    c1.number_input("Freeze threshold (°F)", -40.0, 60.0, step=1.0, key='rg_threshold',
-                                    help="32° for a freeze, 28° for a hard freeze. Lows at the threshold count.")
-                    c2.number_input("Leave out years missing more than this many lows", 0, 90, key='rg_max_missing')
-                    st.caption("Builds the growing season for every year: the last spring low (Jan–Jun) and the first fall "
-                               "low (Jul–Dec) at or below the threshold, e.g. 32° and below. Pick how many years to show "
-                               "under ★ Preset Options.")
+                    c1, c2, c3 = st.columns(3)
+                    c1.selectbox("Variable", list(iem.RANK_VARS), key='yr_var')
+                    c2.selectbox("Period", YR_PERIODS, key='yr_period')
+                    if ss.yr_period == "Month":
+                        c3.selectbox("Month", MONTHS, key='yr_month')
+                    elif ss.yr_period == "Season":
+                        c3.selectbox("Season", list(SEASONS), key='yr_season')
+                    elif ss.yr_period == "Custom dates":
+                        c3.date_input("Dates (the year is ignored)", key='yr_custom')
+                    st.number_input("Leave out years missing more than this many days", 0, 60, key='yr_max_missing')
+                ncei_id = ncei_ids.get(ss.iem_station, "")
+                st.button("📥 Use this station data", type="primary", on_click=build_from_iem, args=(daily, station_label, ncei_id))
+                problem = ss.get('normals_problem')
+                if problem and problem[:2] == (ss.iem_station, ct) and NORMAL_PERIODS[ss.normal_period] == "ncei":
+                    st.warning(f"{problem[2]} The chart wasn't changed. You can use averages of this station's own "
+                               "1991–2020 data instead (close to, but not, the official NCEI normals), try again, "
+                               "or choose Full record.")
+                    st.button("Use 1991–2020 station averages instead", on_click=build_from_iem,
+                              args=(daily, station_label, ncei_id, True))
+
+    c1, c2 = st.columns(2)
+    with c1: st.file_uploader("📂 Import CSV/Excel", type=['csv', 'xlsx'], key=f"csv_uploader_{st.session_state.csv_uploader_key}", on_change=handle_upload)
+    with c2: st.file_uploader("💾 Load Project", type=['json'], key=f"json_uploader_{st.session_state.json_uploader_key}", on_change=handle_json)
+    with st.expander("📋 Paste from Excel / Google Sheets / xmACIS / NOWData"):
+        st.text_area("Paste cells here", key="paste_text", height=150,
+                     placeholder=f"Expected columns: {', '.join(dio.columns(key))}.\nA header row is optional; "
+                                 "T (trace) and M (missing) are understood.")
+        st.button("Use pasted data", on_click=handle_paste)
+    with st.expander("🌐 Import from an IEM autoplot"):
+        st.caption("Make a plot at [mesonet.agron.iastate.edu/plotting/auto](https://mesonet.agron.iastate.edu/plotting/auto/), "
+                   "copy the page address, and paste it here to restyle its data for Max.")
+        ap_url = st.text_input("Autoplot page link", key="ap_url", placeholder="https://mesonet.agron.iastate.edu/plotting/auto/?q=189&…")
+        if ap_url.strip():
+            try:
+                num, csv_url = iem.autoplot_csv_url(ap_url)
+                title, raw = load_autoplot(csv_url)
+            except iem.IEMError as e:
+                st.error(str(e))
             else:
-                c1, c2, c3 = st.columns(3)
-                c1.selectbox("Variable", list(iem.RANK_VARS), key='yr_var')
-                c2.selectbox("Period", YR_PERIODS, key='yr_period')
-                if ss.yr_period == "Month":
-                    c3.selectbox("Month", MONTHS, key='yr_month')
-                elif ss.yr_period == "Season":
-                    c3.selectbox("Season", list(SEASONS), key='yr_season')
-                elif ss.yr_period == "Custom dates":
-                    c3.date_input("Dates (the year is ignored)", key='yr_custom')
-                st.number_input("Leave out years missing more than this many days", 0, 60, key='yr_max_missing')
-            ncei_id = ncei_ids.get(ss.iem_station, "")
-            st.button("📥 Use this station data", type="primary", on_click=build_from_iem, args=(daily, station_label, ncei_id))
-            problem = ss.get('normals_problem')
-            if problem and problem[:2] == (ss.iem_station, ct) and NORMAL_PERIODS[ss.normal_period] == "ncei":
-                st.warning(f"{problem[2]} The chart wasn't changed. You can use averages of this station's own "
-                           "1991–2020 data instead (close to, but not, the official NCEI normals), try again, "
-                           "or choose Full record.")
-                st.button("Use 1991–2020 station averages instead", on_click=build_from_iem,
-                          args=(daily, station_label, ncei_id, True))
+                st.caption(f"**#{num}: {title}** · {len(raw)} rows · columns: {', '.join(map(str, raw.columns))}")
+                st.dataframe(raw.head(5), hide_index=True)
+                targets = dio.columns(key)
+                saved = st.session_state.autoplot_mappings.get(str(num), {})
+                options = ["(none)"] + [str(c) for c in raw.columns]
+                guess = dio.guess_autoplot_mapping(raw.rename(columns=str), key)
+                for col, target in zip(st.columns(len(targets)), targets):
+                    default = saved.get(target)
+                    if default not in options: default = guess.get(target, "(none)")
+                    col.selectbox(target, options, index=options.index(default), key=f"ap_map_{num}_{target}")
+                st.button("Use this autoplot data", on_click=apply_autoplot, args=(num, title, raw.rename(columns=str), targets))
 
-c1, c2 = st.columns(2)
-with c1: st.file_uploader("📂 Import CSV/Excel", type=['csv', 'xlsx'], key=f"csv_uploader_{st.session_state.csv_uploader_key}", on_change=handle_upload)
-with c2: st.file_uploader("💾 Load Project", type=['json'], key=f"json_uploader_{st.session_state.json_uploader_key}", on_change=handle_json)
-with st.expander("📋 Paste from Excel / Google Sheets / xmACIS / NOWData"):
-    st.text_area("Paste cells here", key="paste_text", height=150,
-                 placeholder=f"Expected columns: {', '.join(dio.columns(key))}.\nA header row is optional; "
-                             "T (trace) and M (missing) are understood.")
-    st.button("Use pasted data", on_click=handle_paste)
-with st.expander("🌐 Import from an IEM autoplot"):
-    st.caption("Make a plot at [mesonet.agron.iastate.edu/plotting/auto](https://mesonet.agron.iastate.edu/plotting/auto/), "
-               "copy the page address, and paste it here to restyle its data for Max.")
-    ap_url = st.text_input("Autoplot page link", key="ap_url", placeholder="https://mesonet.agron.iastate.edu/plotting/auto/?q=189&…")
-    if ap_url.strip():
-        try:
-            num, csv_url = iem.autoplot_csv_url(ap_url)
-            title, raw = load_autoplot(csv_url)
-        except iem.IEMError as e:
-            st.error(str(e))
+with center:
+    size_row = st.container()
+    preview_box = st.container()
+    cap, tmpl = st.columns([4, 1])
+    cap.caption(f"Columns: {', '.join(dio.columns(key))} · Source: {st.session_state.source_notes[key]}")
+    tmpl.download_button("Blank template (CSV)", dio.template_csv(key), file_name=f"{key.lower().replace(' ', '_').replace('&', 'and')}_template.csv",
+                         mime="text/csv", width="stretch")
+
+    show_dates = st.session_state.value_kind == "Date"
+    table = st.session_state.datasets[key].copy()
+    for col, _ in dio.SCHEMAS[key]:
+        if col not in table.columns: table[col] = float("nan")  # Tables stored before a layout gained optional columns
+    # Optional Range Bars columns (Normal, Dot 1-5) only show once they hold something
+    shown_cols = [c for c in dio.columns(key) if key != "Range Bars" or dio.columns(key).index(c) < dio.REQUIRED[key] or table[c].notna().any()]
+    column_config = {}
+    for col, kind in dio.SCHEMAS[key]:
+        if kind == "num" and show_dates:
+            # Dates are stored as day of year; show and edit them as "Oct 18" (read back the same way as a paste)
+            table = table.assign(**{col: table[col].map(
+                lambda v: "" if pd.isna(v) or (key == "Basic" and v == 0) else dio.day_of_year_text(v))})
+            column_config[col] = st.column_config.TextColumn(col, help='Dates, e.g. "Oct 18"')
         else:
-            st.caption(f"**#{num}: {title}** · {len(raw)} rows · columns: {', '.join(map(str, raw.columns))}")
-            st.dataframe(raw.head(5), hide_index=True)
-            targets = dio.columns(key)
-            saved = st.session_state.autoplot_mappings.get(str(num), {})
-            options = ["(none)"] + [str(c) for c in raw.columns]
-            guess = dio.guess_autoplot_mapping(raw.rename(columns=str), key)
-            for col, target in zip(st.columns(len(targets)), targets):
-                default = saved.get(target)
-                if default not in options: default = guess.get(target, "(none)")
-                col.selectbox(target, options, index=options.index(default), key=f"ap_map_{num}_{target}")
-            st.button("Use this autoplot data", on_click=apply_autoplot, args=(num, title, raw.rename(columns=str), targets))
-
-cap, tmpl = st.columns([4, 1])
-cap.caption(f"Columns: {', '.join(dio.columns(key))} · Source: {st.session_state.source_notes[key]}")
-tmpl.download_button("Blank template (CSV)", dio.template_csv(key), file_name=f"{key.lower().replace(' ', '_').replace('&', 'and')}_template.csv",
-                     mime="text/csv", width="stretch")
-
-show_dates = st.session_state.value_kind == "Date"
-table = st.session_state.datasets[key].copy()
-for col, _ in dio.SCHEMAS[key]:
-    if col not in table.columns: table[col] = float("nan")  # Tables stored before a layout gained optional columns
-# Optional Range Bars columns (Normal, Dot 1-5) only show once they hold something
-shown_cols = [c for c in dio.columns(key) if key != "Range Bars" or dio.columns(key).index(c) < dio.REQUIRED[key] or table[c].notna().any()]
-column_config = {}
-for col, kind in dio.SCHEMAS[key]:
-    if kind == "num" and show_dates:
-        # Dates are stored as day of year; show and edit them as "Oct 18" (read back the same way as a paste)
-        table = table.assign(**{col: table[col].map(
-            lambda v: "" if pd.isna(v) or (key == "Basic" and v == 0) else dio.day_of_year_text(v))})
-        column_config[col] = st.column_config.TextColumn(col, help='Dates, e.g. "Oct 18"')
-    else:
-        column_config[col] = (st.column_config.DateColumn(col, format="YYYY-MM-DD") if kind == "date"
-                              else st.column_config.NumberColumn(col) if kind == "num" else st.column_config.TextColumn(col))
-# The stored table is only the starting data; the editor keeps the edits itself, so its output is never fed back in
-df_input = st.data_editor(
-    table, num_rows="dynamic", width="stretch", hide_index=is_preset,
-    key=f"editor_{key}_{st.session_state.editor_keys[key]}_{st.session_state.value_kind}", column_config=column_config,
-    column_order=shown_cols)
-df_clean, _ = dio.normalize(df_input, key)
-st.session_state._current_table = (key, df_clean)
+            column_config[col] = (st.column_config.DateColumn(col, format="YYYY-MM-DD") if kind == "date"
+                                  else st.column_config.NumberColumn(col) if kind == "num" else st.column_config.TextColumn(col))
+    # The stored table is only the starting data; the editor keeps the edits itself, so its output is never fed back in
+    df_input = st.data_editor(
+        table, num_rows="dynamic", width="stretch", hide_index=is_preset,
+        key=f"editor_{key}_{st.session_state.editor_keys[key]}_{st.session_state.value_kind}", column_config=column_config,
+        column_order=shown_cols)
+    df_clean, _ = dio.normalize(df_input, key)
+    st.session_state._current_table = (key, df_clean)
 
 # --- 5. UI / SIDEBAR ---
 def highlight_option_label(i, labels):
@@ -859,14 +868,11 @@ def palette_chiclets(label, target, options=CHART_PALETTE):
     st.html(f"<style>{''.join(css)}</style>")
 
 # Widgets are bound to session state via `key`, so each change applies on the first try
-with st.sidebar:
-    st.header("Graphic Config")
+with right:
+    tabs = st.tabs(["Chart", "Colors", "Labels", "Axes", "Grid"])
     if charts.load_fonts()[1]: st.caption("⚠️ Proxima Nova font files not found; using the default sans-serif font.")
 
-    with st.expander("📐 Canvas & Chart", expanded=True):
-        for col, (name, (w, h)) in zip(st.columns(len(CANVAS_PRESETS)), CANVAS_PRESETS.items()):
-            col.button(name, key=f"canvas_{name}", width="stretch", help=f"{w} × {h} px",
-                       on_click=set_canvas_size, args=(w, h))
+    with tabs[0]:
         cw, ch = st.columns(2)
         cw.number_input("Width (px)", *RANGES['width'], step=10, key='width')
         ch.number_input("Height (px)", *RANGES['height'], step=10, key='height')
@@ -882,7 +888,7 @@ with st.sidebar:
             st.checkbox("Show Second Series", key='show_v2')
 
     if is_preset:
-        with st.expander("⭐ Preset Options", expanded=True):
+        with tabs[0]:
             if ct == "Running Total vs Normal":
                 st.radio("Table values are", CHOICES['rt_input'], key='rt_input', horizontal=True,
                          help="Daily amounts are added up for you.")
@@ -1012,7 +1018,7 @@ with st.sidebar:
                 if st.session_state.rg_avg_lines: palette_chiclets("Average line color", 'rg_avg_color')
                 st.checkbox("Call-out on chart (e.g. 198 days)", key='rg_callout')
 
-    with st.expander("🎨 Colors", expanded=not is_preset):
+    with tabs[1]:
         st.caption("Weather Impact 2.0 palette only. Text, axes, data labels and call-outs are WI Navy for Max's "
                    "white background.")
         if not is_preset:
@@ -1030,7 +1036,7 @@ with st.sidebar:
         else:
             st.caption("Chart colors for presets are in Preset Options.")
 
-    with st.expander("🔢 Data Labels & Number Format"):
+    with tabs[2]:
         if ct in dio.DATED_TYPES:
             st.caption("Value labels aren't drawn on this chart; the font settings apply to the call-out.")
         elif ct == "Range Bars":
@@ -1058,7 +1064,7 @@ with st.sidebar:
         st.checkbox("Thousands Separator (1,000)", key='num_thousands')
         st.checkbox("Prefix/Suffix on Y Axis Too", key='axis_units')
 
-    with st.expander("📏 Axes"):
+    with tabs[3]:
         st.checkbox("Automatic Y Interval", key='y_auto', help="Picks a round interval with about 10 or fewer steps.")
         if not st.session_state.y_auto:
             st.number_input("Y Interval", min_value=RANGES['y_step'][0], max_value=RANGES['y_step'][1], key='y_step')
@@ -1089,7 +1095,7 @@ with st.sidebar:
             st.checkbox("Navy strip behind X axis labels", key='x_label_band',
                         help="White labels on a WI Navy strip under the chart, as on Weather Impact bar graphics.")
 
-    with st.expander("▦ Gridlines"):
+    with tabs[4]:
         st.checkbox("Show Gridlines", key='grid_show')
         if st.session_state.grid_show:
             palette_chiclets("Gridline color", 'grid_color', GRID_PALETTE)
@@ -1103,52 +1109,59 @@ txt_col = TEXT_COLORS["WI Navy"]  # Max's backgrounds are white
 st.markdown("""<style> [data-testid="stImage"] { background-color: white; border-radius: 10px; padding: 20px; } </style>""", unsafe_allow_html=True)
 
 # --- 7. PREVIEW & EXPORT ---
+with size_row:
+    sc = st.columns([1, 1, 2.2], vertical_alignment="center")
+    for col, (name, (w, h)) in zip(sc, CANVAS_PRESETS.items()):
+        current = (st.session_state.width, st.session_state.height) == (w, h)
+        col.button(name, key=f"canvas_{name}", width="stretch", help=f"{w} × {h} px", on_click=set_canvas_size,
+                   args=(w, h), type="primary" if current else "secondary")
+    sc[2].caption(f"{st.session_state.width} × {st.session_state.height} px · transparent PNG")
+
 settings = {k: st.session_state[k] for k in state_defaults}
-if df_clean.empty:
-    st.info("Add some data to the table to see the chart.")
-    st.stop()
-png_bytes, y_step_used = render_chart(df_clean, settings, txt_col)
-info_line = charts.summary(df_clean, settings)
-if info_line:
-    st.markdown(f"**{info_line}**")
-    st.caption(f"Source: {st.session_state.source_notes[key]}")
-if not settings['y_auto'] and y_step_used > settings['y_step']:
-    st.caption(f"⚠️ Y Interval {settings['y_step']:g} is too small for this data range; using {y_step_used:.3g} instead.")
-st.image(png_bytes, width="stretch")
+with preview_box:
+    if df_clean.empty:
+        st.info("Add some data to the table to see the chart.")
+        st.stop()
+    png_bytes, y_step_used = render_chart(df_clean, settings, txt_col)
+    info_line = charts.summary(df_clean, settings)
+    if info_line:
+        st.markdown(f"**{info_line}**")
+        st.caption(f"Source: {st.session_state.source_notes[key]}")
+    if not settings['y_auto'] and y_step_used > settings['y_step']:
+        st.caption(f"⚠️ Y Interval {settings['y_step']:g} is too small for this data range; using {y_step_used:.3g} instead.")
+    st.image(png_bytes, width="stretch")
 
-def chart_key_html(df, s):
-    """A color key for Range Bars with a Normal tick or dots, shown under the preview (it isn't part of the PNG)."""
-    if s['chart_type'] != "Range Bars": return ""
-    def swatch(color, shape="dot"):
-        ends = color.split("-")
-        fill = f"linear-gradient({ends[0]}, {ends[1]})" if len(ends) == 2 else color
-        size = {"dot": "width:14px;height:14px;border-radius:50%;border:2px solid #022E67",
-                "bar": "width:26px;height:12px;border-radius:2px", "tick": "width:5px;height:18px"}[shape]
-        return f"<span style='display:inline-block;vertical-align:middle;margin-right:6px;background:{fill};{size}'></span>"
-    items = [(swatch(s['rg_color'], "bar"), "Range (least to most)")]
-    if "Normal" in df and df["Normal"].notna().any() and s['rg_normal']:
-        items.append((swatch(s['rg_normal_color'], "tick"), "Normal"))
-    dots = [n for n in range(1, 6) if f"Dot {n}" in df and df[f"Dot {n}"].notna().any()]
-    years = [y.strip() for y in s['rg_dot_years'].split(",")]
-    names = [years[n - 1] if n - 1 < len(years) and years[n - 1] else f"Dot {n}" for n in dots]
-    if dots and s['rg_dot_mode'] == "Each year":
-        items += [(swatch(s[f"rg_dot_c{n}"]), name) for n, name in zip(dots, names)]
-    elif dots:
-        items.append((swatch(s['rg_dot_color']), "Recent years: " + ", ".join(names)))
-    if len(items) < 2: return ""
-    row = "".join(f"<span style='margin-right:22px;white-space:nowrap'>{sw}{txt}</span>" for sw, txt in items)
-    return f"<div style='font-size:15px;color:#022E67;padding:4px 0 8px'><b>Key</b> (not in the PNG): {row}</div>"
+    def chart_key_html(df, s):
+        """A color key for Range Bars with a Normal tick or dots, shown under the preview (it isn't part of the PNG)."""
+        if s['chart_type'] != "Range Bars": return ""
+        def swatch(color, shape="dot"):
+            ends = color.split("-")
+            fill = f"linear-gradient({ends[0]}, {ends[1]})" if len(ends) == 2 else color
+            size = {"dot": "width:14px;height:14px;border-radius:50%;border:2px solid #022E67",
+                    "bar": "width:26px;height:12px;border-radius:2px", "tick": "width:5px;height:18px"}[shape]
+            return f"<span style='display:inline-block;vertical-align:middle;margin-right:6px;background:{fill};{size}'></span>"
+        items = [(swatch(s['rg_color'], "bar"), "Range (least to most)")]
+        if "Normal" in df and df["Normal"].notna().any() and s['rg_normal']:
+            items.append((swatch(s['rg_normal_color'], "tick"), "Normal"))
+        dots = [n for n in range(1, 6) if f"Dot {n}" in df and df[f"Dot {n}"].notna().any()]
+        years = [y.strip() for y in s['rg_dot_years'].split(",")]
+        names = [years[n - 1] if n - 1 < len(years) and years[n - 1] else f"Dot {n}" for n in dots]
+        if dots and s['rg_dot_mode'] == "Each year":
+            items += [(swatch(s[f"rg_dot_c{n}"]), name) for n, name in zip(dots, names)]
+        elif dots:
+            items.append((swatch(s['rg_dot_color']), "Recent years: " + ", ".join(names)))
+        if len(items) < 2: return ""
+        row = "".join(f"<span style='margin-right:22px;white-space:nowrap'>{sw}{txt}</span>" for sw, txt in items)
+        return f"<div style='font-size:15px;color:#022E67;padding:4px 0 8px'><b>Key</b> (not in the PNG): {row}</div>"
 
-key_html = chart_key_html(df_clean, settings)
-if key_html: st.markdown(key_html, unsafe_allow_html=True)
+    key_html = chart_key_html(df_clean, settings)
+    if key_html: st.markdown(key_html, unsafe_allow_html=True)
 
-# Setup export downloads side-by-side
-col_dl1, col_dl2 = st.columns(2)
+# Download and Save in the top bar (filled now that the chart is drawn)
+with top_png:
+    st.download_button("Download PNG", data=png_bytes, file_name=f"weather_graphic_{datetime.now().strftime('%H%M%S')}.png", mime="image/png", width="stretch", type="primary")
 
-with col_dl1:
-    st.download_button("🚀 DOWNLOAD PNG", data=png_bytes, file_name=f"weather_graphic_{datetime.now().strftime('%H%M%S')}.png", mime="image/png", width="stretch")
-
-with col_dl2:
+with top_save:
     iem_query = {k: (v.isoformat() if isinstance(v, date) else [d.isoformat() for d in v] if isinstance(v, tuple) else v)
                  for k, v in ((k, st.session_state[k]) for k in iem_defaults)}
     datasets = {k: dio.to_records(df) for k, df in st.session_state.datasets.items()}
@@ -1157,4 +1170,4 @@ with col_dl2:
                                "source_notes": st.session_state.source_notes, "iem_query": iem_query,
                                "autoplot_mappings": st.session_state.autoplot_mappings,
                                "table_kinds": st.session_state.table_kinds})
-    st.download_button("💾 SAVE PROJECT (JSON)", data=project_json, file_name="max_graph_project.json", mime="application/json", width="stretch")
+    st.download_button("Save project", data=project_json, file_name="max_graph_project.json", mime="application/json", width="stretch")

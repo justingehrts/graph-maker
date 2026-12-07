@@ -1,0 +1,12 @@
+# Weather Impact 2.0 look for the app itself (the charts have their own styling)
+[theme]
+base = "light"
+primaryColor = "#022E67"
+backgroundColor = "#F4F6F9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1B2533"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+baseFontSize = 14
+baseRadius = "0.6rem"
+borderColor = "#E1E6ED"
+showWidgetBorder = true
