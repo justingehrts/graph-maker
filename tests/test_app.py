@@ -53,7 +53,7 @@ def set_chart(at, chart_type):
     """Pick the shape and data choice that draw `chart_type` (the chart type radio became these two controls)."""
     shape, choice = CHART_CHOICES[chart_type]
     if at.session_state.shape != shape:
-        widget(at, "radio", "Shape").set_value(shape).run()
+        widget(at, "radio", "Chart type").set_value(shape).run()
     if at.session_state.data_choice != choice:
         widget(at, "selectbox", "Data").set_value(choice).run()
     return at
@@ -508,7 +508,7 @@ def test_running_total_from_a_meteorological_start(start, year, through, first):
 
 def test_climo_band_name():
     at = new()
-    options = widget(at, "radio", "Shape").options
+    options = widget(at, "radio", "Chart type").options
     assert "Daily climate band" in options and "★ Record Band" not in options
     at = new(chart_type="Record & Normal Band")  # The saved name inside projects is unchanged
     assert any(m.value.startswith("Each day's high and low") for m in at.caption) and problems(at) == []
@@ -570,12 +570,12 @@ def test_gallery_first_then_editor():
     assert problems(at) == [] and any("What should it look like?" in m.value for m in at.markdown)
     assert [b.label for b in at.button if b.label.startswith("Use ")] == [
         "Use bars", "Use lines", "Use range bars", "Use daily climate band"]
-    assert not [r for r in at.radio if r.label == "Shape"]  # No editor yet
+    assert not [r for r in at.radio if r.label == "Chart type"]  # No editor yet
     widget(at, "button", "Use range bars").click().run()
     assert at.session_state.view == "editor" and at.session_state.chart_type == "Range Bars"
     assert at.session_state.data_choice == "Your table" and problems(at) == []
     assert not [e for e in at.expander if e.label.startswith("🛰️ Station data")]  # Your table: no station panel
-    widget(at, "button", "All shapes").click().run()
+    widget(at, "button", "All chart types").click().run()
     assert any("What should it look like?" in m.value for m in at.markdown)
     widget(at, "button", "Back to the current graphic").click().run()
     assert at.session_state.chart_type == "Range Bars" and at.session_state.view == "editor"

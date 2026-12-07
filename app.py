@@ -613,7 +613,7 @@ def shape_thumbnail(shape):
 
 if st.session_state.view == "gallery":
     st.title("Graph Maker")
-    st.write("**What should it look like?** Pick a shape. You choose the data next: your own table, or ready-made "
+    st.write("**What should it look like?** Pick a chart type. You choose the data next: your own table, or ready-made "
              "station recipes.")
     for col, shape in zip(st.columns(len(SHAPES), gap="medium"), SHAPES):
         with col.container(border=True, height="stretch"):
@@ -638,10 +638,10 @@ key = active_key()
 is_preset = ct in dio.PRESET_TYPES
 # Shape, then where its data comes from: together they decide which table and options appear
 cs, cd, cg = st.columns([3, 2, 1], vertical_alignment="bottom")
-cs.radio("Shape", list(SHAPES), key='shape', horizontal=True, on_change=change_shape)
+cs.radio("Chart type", list(SHAPES), key='shape', horizontal=True, on_change=change_shape)
 cd.selectbox("Data", list(SHAPES[st.session_state.shape]['sources']), key='data_choice', on_change=change_data_choice,
              help="Your own table (typed, pasted or imported), or a station recipe that builds the table from ACIS.")
-cg.button("All shapes", on_click=lambda: st.session_state.update(view="gallery"), width="stretch")
+cg.button("All chart types", on_click=lambda: st.session_state.update(view="gallery"), width="stretch")
 st.caption(SHAPES[st.session_state.shape]['desc'] + " " + (
     "Pick a station and build the table under the station data, or edit it below." if uses_station()
     else "Type, paste or import your table below."))
