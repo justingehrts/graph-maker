@@ -1079,8 +1079,8 @@ with right:
             cp, cs = st.columns(2)
             cp.text_input("Prefix", key='num_prefix', max_chars=TEXT_KEYS['num_prefix'], placeholder="e.g. $")
             cs.text_input("Suffix", key='num_suffix', max_chars=TEXT_KEYS['num_suffix'], placeholder='e.g. ° % " mph')
-            st.checkbox("Thousands separator (1,000)", key='num_thousands')
             st.checkbox("Prefix and suffix on the Y axis too", key='axis_units')
+            st.checkbox("Thousands separator (1,000)", key='num_thousands')
 
         with tabs[3]:
             st.checkbox("Automatic Y interval", key='y_auto', help="Picks a round interval with about 10 or fewer steps.")
