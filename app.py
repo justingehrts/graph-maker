@@ -537,6 +537,10 @@ def apply_autoplot(num, title, raw, targets):
     st.session_state.autoplot_mappings[str(num)] = chosen
     store_table(key, df, f"IEM autoplot #{num}: {title}", notes)
 
+def stacked(spec):
+    """Stand-in for st.columns in the narrow data panel: one row per control, in the same order."""
+    return [st.container() for _ in range(spec if isinstance(spec, int) else len(spec))]
+
 # --- 4. SHAPE, DATA & DATA INPUT ---
 # What the chart looks like (the shape) is chosen apart from where its data comes from. Each shape's data choices map
 # to the chart type that draws it; the station recipes are the climate presets.
@@ -638,11 +642,12 @@ is_preset = ct in dio.PRESET_TYPES
 # Shape, then where its data comes from: together they decide which table and options appear
 # Top bar, then the editor's three panels: data on the left, preview and table in the middle, settings on the right
 tb = st.columns([5, 1.2, 1.2, 1.2], vertical_alignment="center")
-tb[0].markdown(f"### Graph Maker &nbsp;<span style='font-size:15px;font-weight:500;color:#5B6576'>/ {st.session_state.shape} · "
-               f"{st.session_state.data_choice}</span>", unsafe_allow_html=True)
+tb[0].markdown(f"<div style='font-size:24px;font-weight:700;line-height:1.2'>Graph Maker</div>"
+               f"<div style='font-size:14px;color:#5B6576'>{st.session_state.shape} · "
+               f"{st.session_state.data_choice.removeprefix('Station: ')}</div>", unsafe_allow_html=True)
 tb[1].button("All chart types", on_click=lambda: st.session_state.update(view="gallery"), width="stretch")
 top_save, top_png = tb[2].container(), tb[3].container()
-left, center, right = st.columns([1.1, 2.6, 1.3], gap="medium")
+left, center, right = st.columns([1.3, 2.5, 1.3], gap="medium")
 with left:
     with st.container(border=True, key="panel_type"):
         st.radio("Chart type", list(SHAPES), key='shape', on_change=change_shape)
@@ -656,7 +661,7 @@ with left:
         if is_preset and uses_station():
             source = st.session_state.data_source
             with st.expander(f"Station data from {SOURCES[source]}", expanded=True):
-                cs, cn = st.columns([1, 3])
+                cs, cn = stacked([1, 3])
                 cs.selectbox("State", iem.STATES, key='iem_state')
                 stations, daily, ncei_ids, failed = None, None, {}, None
                 try:
@@ -692,7 +697,7 @@ with left:
                     years = list(range(last.year, first.year - 1, -1))
                     ss = st.session_state
                     if ct == "Running Total vs Normal":
-                        c1, c2, c3 = st.columns(3)
+                        c1, c2, c3 = stacked(3)
                         c1.radio("Variable", ["Rain", "Snow"], key='rt_var', horizontal=True)
                         c2.selectbox("Season starts", list(RT_STARTS), key='rt_start',
                                      help="Snow seasons usually start Jul 1; water years Oct 1. Mar 1, Jun 1, Sep 1 and Dec 1 start the "
@@ -700,7 +705,7 @@ with left:
                         if ss.rt_year not in years: ss.rt_year = years[0]
                         start_month = RT_STARTS[ss.rt_start][0]
                         c3.selectbox("Season", years, key='rt_year', format_func=lambda y: iem.season_label(y, start_month))
-                        c1, c2, c3 = st.columns(3)
+                        c1, c2, c3 = stacked(3)
                         c1.checkbox("Through the latest data", key='rt_to_latest')
                         if not ss.rt_to_latest:
                             ss.rt_end = min(max(ss.rt_end, first), last)
@@ -708,7 +713,7 @@ with left:
                         c3.checkbox("Show the normal for the rest of the season", key='rt_extend')
                         st.radio("Normal period", list(NORMAL_PERIODS), key='normal_period', horizontal=True)
                     elif ct == "Record & Normal Band":
-                        c1, c2, c3 = st.columns(3)
+                        c1, c2, c3 = stacked(3)
                         c1.radio("Period", RB_MODES, key='rb_mode')
                         if ss.rb_mode == "Date range":
                             year_end = date(last.year, 12, 31)  # Normals and records can run past the latest data
@@ -722,17 +727,17 @@ with left:
                                  help="IEM's #113 plot uses averages over the full record; pick Full record to match it.")
                     elif ct == "Range Bars":
                         if ss.rg_source == "Monthly totals":
-                            c1, c2, c3 = st.columns(3)
+                            c1, c2, c3 = stacked(3)
                             c1.selectbox("Variable", CHOICES['rg_mvar'], key='rg_mvar')
                             c2.selectbox("Months", CHOICES['rg_mperiod'], key='rg_mperiod')
                             if ss.rg_mperiod == "One month": c3.selectbox("Month", MONTHS, key='rg_mmonth')
-                            c4, c5 = st.columns(2)
+                            c4, c5 = stacked(2)
                             c4.number_input("Recent years to mark with dots (0–5)", *RANGES['rg_ndots'], key='rg_ndots')
                             c5.number_input("Leave out years missing more than this many days", 0, 31, key='rg_mmissing')
                             st.caption("Each bar runs from the least to the most the month has ever totaled at this station; the "
                                        "tick is the normal and the dots are the most recent years that have the month complete.")
                         else:
-                            c1, c2 = st.columns(2)
+                            c1, c2 = stacked(2)
                             c1.number_input("Freeze threshold (°F)", -40.0, 60.0, step=1.0, key='rg_threshold',
                                             help="32° for a freeze, 28° for a hard freeze. Lows at the threshold count.")
                             c2.number_input("Leave out years missing more than this many lows", 0, 90, key='rg_max_missing')
@@ -740,7 +745,7 @@ with left:
                                        "low (Jul–Dec) at or below the threshold, e.g. 32° and below. Pick how many years to show "
                                        "in the Chart tab.")
                     else:
-                        c1, c2, c3 = st.columns(3)
+                        c1, c2, c3 = stacked(3)
                         c1.selectbox("Variable", list(iem.RANK_VARS), key='yr_var')
                         c2.selectbox("Period", YR_PERIODS, key='yr_period')
                         if ss.yr_period == "Month":
