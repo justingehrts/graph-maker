@@ -28,7 +28,7 @@ state_defaults = {
     'value_kind': "Number",  # "Date": values are days of the year (e.g. last 80° day by year), shown as "Oct 18"
     'num_decimals': "Auto", 'num_prefix': "", 'num_suffix': "", 'num_thousands': False, 'axis_units': False,
     'grid_show': True, 'grid_color': '#022E67', 'grid_alpha': 0.6, 'grid_width': 0.8, 'grid_style': "Solid",
-    'date_labels': "Auto",
+    'date_labels': "Auto", 'date_every': "Auto",
     # Bar and line colors come from the Weather Impact 2.0 palette (CHART_PALETTE); shaded bands keep IEM's colors for now
     # Running Total vs Normal (IEM #172)
     'rt_input': "Running totals", 'rt_obs_color': '#59C8FF', 'rt_norm_color': '#022E67',
@@ -40,6 +40,7 @@ state_defaults = {
     'rb_band_style': "Layered", 'rb_style': "Lines", 'rb_bar_color': '#285DA3', 'rb_high_color': '#FF6B6B',
     'rb_low_color': '#59C8FF', 'rb_normal_color': '#B4DAB3', 'rb_rec_high_color': '#F2C2A7',
     'rb_rec_low_color': '#BBBBE2', 'rb_record_color': '#4A5260', 'rb_band_alpha': 1.0, 'rb_record_lines': True,
+    'rb_show_record_bands': True, 'rb_normal_alpha': 1.0, 'rb_record_line_w': 1.6,
     'rb_rec_high_line': '#FF6B6B', 'rb_rec_low_line': '#285DA3', 'rb_mark_records': True, 'rb_mark_shape': "Dot",
     'rb_mark_color': '#FFD633', 'rb_callout': False,
     # Year Ranking (IEM #107 / #189)
@@ -117,7 +118,8 @@ MARKER_SYMBOLS = list(charts.MARKERS)
 GRID_STYLES = charts.GRID_STYLES
 CHOICES = {'chart_type': dio.CHART_TYPES, 'marker_symbol': MARKER_SYMBOLS,
            'num_decimals': ["Auto", "0", "1", "2", "3"], 'grid_style': list(GRID_STYLES), 'value_kind': ["Number", "Date"],
-           'date_labels': ["Auto", "Month names", "Month + day", "Day numbers"], 'x_label_every': ["Auto", *charts.X_LABEL_STEPS],
+           'date_labels': ["Auto", "Month names", "Month + day", "Numeric (4/1)", "Day numbers"],
+           'date_every': ["Auto", *charts.DATE_EVERY], 'x_label_every': ["Auto", *charts.X_LABEL_STEPS],
            'rt_input': ["Running totals", "Daily amounts"], 'rb_style': ["Lines", "Bars"],
            'rb_band_style': ["Layered", "Simple"], 'rb_mark_shape': ["Dot", "Star"],
            'yr_order': ["Sorted", "By year"], 'yr_rank_dir': ["Highest", "Lowest"], 'yr_style': ["Bars", "Dots", "Line"],
@@ -131,7 +133,7 @@ RANGES = {
     'width': (100, 7680), 'height': (100, 7680), 'x_sz': (10, 100), 'y_sz': (10, 100),
     'value_sz': (5, 80), 'line_width': (1, 25), 'marker_size': (1, 50), 'x_rot': (-90, 90),
     'bar_gap': (0.0, 0.9), 'y_step': (0.01, 1e9), 'grid_alpha': (0.0, 1.0), 'grid_width': (0.5, 8.0),
-    'rt_fill_alpha': (0.0, 1.0), 'rt_env_alpha': (0.0, 1.0), 'rb_band_alpha': (0.0, 1.0), 'yr_top_n': (0, 500),
+    'rt_fill_alpha': (0.0, 1.0), 'rt_env_alpha': (0.0, 1.0), 'rb_band_alpha': (0.0, 1.0), 'rb_normal_alpha': (0.0, 1.0), 'rb_record_line_w': (0.5, 8.0), 'yr_top_n': (0, 500),
     'rg_last_n': (0, 500), 'rg_track_alpha': (0.1, 1.0), 'rg_ndots': (0, 5),
 }
 COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'grid_color', 'rt_obs_color', 'rt_norm_color',
@@ -323,6 +325,11 @@ def handle_json():
     old_highlight = settings.pop('highlight_idx', None)  # Earlier projects highlighted one row ("None" or its number)
     if 'highlight_idxs' not in settings and isinstance(old_highlight, int) and not isinstance(old_highlight, bool):
         settings['highlight_idxs'] = [old_highlight]
+    if 'rb_normal_alpha' not in settings:  # Older projects: one opacity covered every band, and the thin record lines
+        band = settings.get('rb_band_alpha', 1.0)
+        settings['rb_normal_alpha'] = band if settings.get('rb_band_style', "Layered") == "Layered" else min(1.0, band + 0.3)
+    if 'rb_record_line_w' not in settings:
+        settings['rb_record_line_w'] = max(1.0, settings.get('line_width', 8) * 0.2)
     snapped = snap_settings(settings, PALETTE_SETS)  # Older projects: off-palette colors snap to the closest
     if snapped:
         st.toast("Colors outside the Weather Impact 2.0 palette were changed to the closest palette color: "
@@ -939,12 +946,16 @@ with right:
                         a.color_picker("Record-low band", key='rb_rec_low_color')
                     else:
                         b.color_picker("Record band", key='rb_record_color')
-                    st.slider("Band opacity", *RANGES['rb_band_alpha'], key='rb_band_alpha')
-                    if st.session_state.rb_band_style == "Layered":
-                        st.checkbox("Record lines", key='rb_record_lines')
-                        if st.session_state.rb_record_lines:
-                            palette_chiclets("Record-high line", 'rb_rec_high_line')
-                            palette_chiclets("Record-low line", 'rb_rec_low_line')
+                    st.checkbox("Record bands", key='rb_show_record_bands',
+                                help="Turn these off to show just the normal range, with or without the record lines.")
+                    if st.session_state.rb_show_record_bands:
+                        st.slider("Record band opacity", *RANGES['rb_band_alpha'], key='rb_band_alpha')
+                    st.slider("Normal range opacity", *RANGES['rb_normal_alpha'], key='rb_normal_alpha')
+                    st.checkbox("Record lines", key='rb_record_lines')
+                    if st.session_state.rb_record_lines:
+                        palette_chiclets("Record-high line", 'rb_rec_high_line')
+                        palette_chiclets("Record-low line", 'rb_rec_low_line')
+                        st.slider("Record line thickness", *RANGES['rb_record_line_w'], step=0.1, key='rb_record_line_w')
                     st.radio("Show actual temperatures as", CHOICES['rb_style'], key='rb_style', horizontal=True)
                     if st.session_state.rb_style == "Bars":
                         palette_chiclets("Bars", 'rb_bar_color')
@@ -1101,7 +1112,11 @@ with right:
             st.slider("Y axis value size", *RANGES['y_sz'], key='y_sz')
             if ct in dio.DATED_TYPES:
                 st.selectbox("Date labels", CHOICES['date_labels'], key='date_labels',
-                             help="Auto uses month names for periods longer than about two months.")
+                             help="Auto uses month names for periods longer than about two months. "
+                                  "Numeric shows dates like 4/1.")
+                st.selectbox("Date label spacing", CHOICES['date_every'], key='date_every',
+                             help="Auto picks about 8 labels. Choose a spacing to show more dates (a smaller X label "
+                                  "size helps them fit); it shows days even on a long period.")
             if ct not in dio.DATED_TYPES:
                 st.selectbox("X axis labels", CHOICES['x_label_every'], key='x_label_every',
                              help="Which bars get a label. The year options pick labels by their year "

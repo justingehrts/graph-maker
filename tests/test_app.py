@@ -612,3 +612,21 @@ def test_loaded_project_picks_its_shape():
     assert (at.session_state.shape, at.session_state.data_choice) == ("Bars", "Station: rank a period by year")
     at = new(chart_type="Range Bars", rg_source="Monthly totals")
     assert at.session_state.data_choice == "Station: monthly totals vs normal" and problems(at) == []
+
+
+def test_climo_band_new_controls():
+    at = new(chart_type="Record & Normal Band")
+    for label in ("Record bands", "Record lines"):
+        assert widget(at, "checkbox", label).value is True
+    for label in ("Record band opacity", "Normal range opacity", "Record line thickness"):
+        assert label in [s.label for s in at.slider]
+    widget(at, "checkbox", "Record bands").set_value(False).run()
+    assert "Record band opacity" not in [s.label for s in at.slider] and problems(at) == []
+    widget(at, "slider", "Normal range opacity").set_value(0.4).run()
+    widget(at, "selectbox", "Date label spacing").set_value("Every day").run()
+    widget(at, "selectbox", "Date labels").set_value("Numeric (4/1)").run()
+    assert at.session_state.rb_normal_alpha == 0.4 and at.session_state.date_every == "Every day"
+    assert problems(at) == []
+    # The two date controls also reach the Running Total chart, which shares the date axis
+    set_chart(at, "Running Total vs Normal")
+    assert problems(at) == [] and "Date label spacing" in [s.label for s in at.selectbox]

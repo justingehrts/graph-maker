@@ -437,3 +437,69 @@ def test_range_bars_with_a_zero_floor(monkeypatch, orient):
     if orient == "Horizontal":  # (Vertical bars can still crowd the Normal and year labels beside the bar: logged as a bug)
         assert all(not a.overlaps(b) for i, (n1, a) in enumerate(seen["boxes"].items())
                    for n2, b in list(seen["boxes"].items())[i + 1:])  # Nothing collides
+
+
+BAND = pd.DataFrame({"Date": pd.date_range("2025-07-01", "2025-07-10"), "Actual High": [90, 95, 100, 88, 80, 82, 84, 86, 88, 90],
+                     "Actual Low": [60, 62, 58, 50, 60, 61, 62, 63, 64, 65], "Normal High": [85.0] * 10, "Normal Low": [65.0] * 10,
+                     "Record High": [95, 95, 99, 99, 99, 99, 99, 99, 99, 99], "Record Low": [55, 55, 55, 50, 50, 50, 50, 50, 50, 50]})
+
+
+def band_fills(ax):
+    return sorted((c for c in ax.collections if hasattr(c, "get_paths") and c.get_zorder() < 2), key=lambda c: c.get_zorder())
+
+
+def test_climo_band_end_days_are_full_width(monkeypatch):
+    """The first and last day of the record and normal bands are as wide as every other day."""
+    import matplotlib.dates as mdates
+    ax = drawn_axes(monkeypatch, "Record & Normal Band", BAND)
+    first, last = mdates.date2num(BAND["Date"].iloc[0]), mdates.date2num(BAND["Date"].iloc[-1])
+    fills = band_fills(ax)
+    assert len(fills) == 3  # Warm record band, cool record band, normal range
+    for f in fills:
+        xs = [v[0] for p in f.get_paths() for v in p.vertices]
+        assert min(xs) == pytest.approx(first - 0.5) and max(xs) == pytest.approx(last + 0.5)
+
+
+def tick_labels(ax):
+    ax.figure.canvas.draw()
+    return [t.get_text() for t in ax.get_xticklabels() if t.get_text()]
+
+
+def test_climo_band_date_label_spacing_and_format(monkeypatch):
+    auto = tick_labels(drawn_axes(monkeypatch, "Record & Normal Band", BAND))
+    daily = tick_labels(drawn_axes(monkeypatch, "Record & Normal Band", BAND, date_every="Every day"))
+    assert len(auto) < 10 and len(daily) == 10 and daily[0] == "Jul 1"
+    assert tick_labels(drawn_axes(monkeypatch, "Record & Normal Band", BAND, date_every="Every day",
+                                  date_labels="Numeric (4/1)"))[:2] == ["7/1", "7/2"]
+    assert tick_labels(drawn_axes(monkeypatch, "Record & Normal Band", BAND, date_every="Every 2nd day",
+                                  date_labels="Day numbers"))[:3] == ["1", "3", "5"]
+    year = BAND.copy().iloc[[0]].reindex(pd.date_range("2025-01-01", "2025-12-31").to_series().reset_index(drop=True).index)
+    long = pd.DataFrame({"Date": pd.date_range("2025-01-01", "2025-12-31")}).assign(
+        **{c: 50.0 for c in BAND.columns if c != "Date"})
+    assert tick_labels(drawn_axes(monkeypatch, "Record & Normal Band", long))[:2] == ["Jan", "Feb"]  # Auto: months still
+    assert len(tick_labels(drawn_axes(monkeypatch, "Record & Normal Band", long, date_every="Every 2 weeks"))) > 20
+
+
+def test_climo_band_opacity_and_record_lines(monkeypatch):
+    ax = drawn_axes(monkeypatch, "Record & Normal Band", BAND, rb_band_alpha=0.3, rb_normal_alpha=0.8)
+    warm, cool, normal = band_fills(ax)
+    assert warm.get_alpha() == pytest.approx(0.3) and cool.get_alpha() == pytest.approx(0.3)
+    assert normal.get_alpha() == pytest.approx(0.8)
+    # Record bands off, record lines kept and made thicker: just the normal range and the two lines
+    ax = drawn_axes(monkeypatch, "Record & Normal Band", BAND, rb_show_record_bands=False, rb_record_line_w=4.0)
+    assert len(band_fills(ax)) == 1
+    lines = [l for l in ax.lines if l.get_zorder() == 1.7]
+    assert len(lines) == 2 and all(l.get_linewidth() == pytest.approx(4.0) for l in lines)
+    ax = drawn_axes(monkeypatch, "Record & Normal Band", BAND, rb_show_record_bands=False, rb_record_lines=False)
+    assert len(band_fills(ax)) == 1 and not [l for l in ax.lines if l.get_zorder() == 1.7]
+    ax = drawn_axes(monkeypatch, "Record & Normal Band", BAND, rb_band_style="Simple")  # Record lines work here too
+    assert len([l for l in ax.lines if l.get_zorder() == 1.7]) == 2 and len(band_fills(ax)) == 2
+
+
+def test_climo_band_ties_are_marked_and_counted(monkeypatch):
+    """A day that ties the record counts and is marked, like a new record, and the call-out says how many tied."""
+    ax = drawn_axes(monkeypatch, "Record & Normal Band", BAND, rb_mark_records=True, rb_callout=True)
+    marks = [c for c in ax.collections if c.get_zorder() == 5]
+    assert sum(c.get_offsets().shape[0] for c in marks) == 3  # A tied high, a new high and a tied low
+    assert [t.get_text() for t in ax.texts] == ["2 record highs (1 tied) · 1 record low (1 tied)"]
+    assert charts.record_text(1, 0) == "1 record high" and charts.record_text(0, 0) == "No records set"

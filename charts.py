@@ -10,6 +10,7 @@ from functools import lru_cache
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.dates as mdates
+import matplotlib.ticker as mticker
 import matplotlib.font_manager as fm
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
@@ -331,22 +332,32 @@ def _label_strip(fig, ax, pad_pt):
                            linewidth=0, zorder=0.2))
 
 
+DATE_EVERY = {"Every day": 1, "Every 2nd day": 2, "Every 3rd day": 3, "Every 5th day": 5, "Every week": 7,
+              "Every 2 weeks": 14}
+
+
 def _date_axis(ax, dates, s):
-    """Readable date ticks: months for long spans, a handful of days for short ones (per the Date labels setting)."""
+    """Readable date ticks: months for long spans, a handful of days for short ones (per the Date labels and Date
+    label spacing settings)."""
     span = (dates.max() - dates.min()).days if len(dates) else 0
-    mode = s['date_labels']
+    mode, every = s['date_labels'], DATE_EVERY.get(s['date_every'])
     if mode == "Auto":
-        mode = "Month names" if span > 62 else "Month + day"
-    if mode == "Month names":
+        mode = "Month names" if span > 62 and not every else "Month + day"
+    if mode == "Month names" and not every:
         ax.xaxis.set_major_locator(mdates.MonthLocator())
         fmt = lambda d: f"{d:%b}"
     else:
-        step = max(1, -(-span // 8))  # About 8 labels
-        ax.xaxis.set_major_locator(mdates.DayLocator(interval=step) if span > 8 else mdates.DayLocator())
-        fmt = (lambda d: str(d.day)) if mode == "Day numbers" else (lambda d: f"{d:%b} {d.day}")
+        step = every or max(1, -(-span // 8))  # About 8 labels unless the spacing is chosen
+        if every or span > 8:  # Every Nth day counting from the first date, not from the edge of the axis
+            ticks = pd.date_range(dates.min().normalize(), dates.max(), freq=f"{step}D")
+            ax.xaxis.set_major_locator(mticker.FixedLocator(mdates.date2num(ticks)))
+        else:
+            ax.xaxis.set_major_locator(mdates.DayLocator())
+        fmts = {"Day numbers": lambda d: str(d.day), "Numeric (4/1)": lambda d: f"{d.month}/{d.day}"}
+        fmt = fmts.get(mode, lambda d: f"{d:%b} {d.day}")
     ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: fmt(mdates.num2date(x))))
     if len(dates):
-        pad = pd.Timedelta(days=0.6)
+        pad = pd.Timedelta(days=0.6)  # Room for the half-day each end day's band extends past its date
         ax.set_xlim(dates.min() - pad, dates.max() + pad)
 
 
@@ -587,29 +598,36 @@ def render_record_band(df, s, txt_col):
     fig, ax = _new_figure(s)
     d = df.dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
     x = pd.to_datetime(d["Date"])
-    alpha, lw = s['rb_band_alpha'], s['line_width']
+    lw = s['line_width']
     rh, rl, nh, nl = d["Record High"], d["Record Low"], d["Normal High"], d["Normal Low"]
-    step = "mid"  # Daily values drawn as day-wide steps, as IEM does
-    if s['rb_band_style'] == "Layered":
-        # Record high down to normal high (warm), normal range, normal low down to record low (cool)
-        warm = rh.notna() & nh.notna()
-        cool = rl.notna() & nl.notna()
-        if warm.any():
-            ax.fill_between(x, nh, rh, where=warm, step=step, color=s['rb_rec_high_color'], alpha=alpha, linewidth=0, zorder=1.4)
-        if cool.any():
-            ax.fill_between(x, rl, nl, where=cool, step=step, color=s['rb_rec_low_color'], alpha=alpha, linewidth=0, zorder=1.4)
-        if s['rb_record_lines']:
-            ax.step(x, rh, where=step, color=s['rb_rec_high_line'], linewidth=max(1, lw * 0.2), zorder=1.7)
-            ax.step(x, rl, where=step, color=s['rb_rec_low_line'], linewidth=max(1, lw * 0.2), zorder=1.7)
-        normal_alpha = alpha
-    else:
-        rec = rh.notna() & rl.notna()
-        if rec.any():
-            ax.fill_between(x, rl, rh, where=rec, step=step, color=s['rb_record_color'], alpha=alpha, linewidth=0, zorder=1.5)
-        normal_alpha = min(1.0, alpha + 0.3)
+    # Each day is a full-day-wide step, centered on its date: the cell edges are half a day either side, so the first
+    # and last days are as wide as the rest (stepping "mid" between the points left them half-width)
+    xe = pd.concat([x - pd.Timedelta(hours=12), x.iloc[[-1]] + pd.Timedelta(hours=12)], ignore_index=True)
+    ext = lambda v: pd.concat([v, v.iloc[[-1]]], ignore_index=True)
+    step = "post"
+    band_alpha, normal_alpha = s['rb_band_alpha'], s['rb_normal_alpha']
+    if s['rb_show_record_bands']:
+        if s['rb_band_style'] == "Layered":
+            # Record high down to normal high (warm), normal range, normal low down to record low (cool)
+            warm = rh.notna() & nh.notna()
+            cool = rl.notna() & nl.notna()
+            if warm.any():
+                ax.fill_between(xe, ext(nh), ext(rh), where=ext(warm), step=step, color=s['rb_rec_high_color'],
+                                alpha=band_alpha, linewidth=0, zorder=1.4)
+            if cool.any():
+                ax.fill_between(xe, ext(rl), ext(nl), where=ext(cool), step=step, color=s['rb_rec_low_color'],
+                                alpha=band_alpha, linewidth=0, zorder=1.4)
+        else:
+            rec = rh.notna() & rl.notna()
+            if rec.any():
+                ax.fill_between(xe, ext(rl), ext(rh), where=ext(rec), step=step, color=s['rb_record_color'],
+                                alpha=band_alpha, linewidth=0, zorder=1.5)
+    if s['rb_record_lines']:
+        ax.step(xe, ext(rh), where=step, color=s['rb_rec_high_line'], linewidth=s['rb_record_line_w'], zorder=1.7)
+        ax.step(xe, ext(rl), where=step, color=s['rb_rec_low_line'], linewidth=s['rb_record_line_w'], zorder=1.7)
     nrm = nl.notna() & nh.notna()
     if nrm.any():
-        ax.fill_between(x, nl, nh, where=nrm, step=step, color=s['rb_normal_color'], alpha=normal_alpha,
+        ax.fill_between(xe, ext(nl), ext(nh), where=ext(nrm), step=step, color=s['rb_normal_color'], alpha=normal_alpha,
                         linewidth=0, zorder=1.6)
     if s['rb_style'] == "Bars":
         ok = d[["Actual Low", "Actual High"]].notna().all(axis=1)
@@ -626,7 +644,7 @@ def render_record_band(df, s, txt_col):
             ax.scatter(x[mask], d.loc[mask, col], marker="*" if star else "o", s=size, color=s['rb_mark_color'],
                        edgecolors=txt_col if star else "#022E67", linewidths=1.5, zorder=5)
     if s['rb_callout']:
-        ax.text(0.01, 0.98, record_text(int(highs.sum()), int(lows.sum())), transform=ax.transAxes, ha="left",
+        ax.text(0.01, 0.98, record_text(int(highs.sum()), int(lows.sum()), *tied_counts(d, highs, lows)), transform=ax.transAxes, ha="left",
                 va="top", zorder=6, **_label_kw(s, txt_col))
     values = d[["Actual High", "Actual Low", "Normal High", "Normal Low", "Record High", "Record Low"]].stack().tolist()
     lo, hi = (min(values), max(values)) if values else (0.0, 100.0)
@@ -637,9 +655,16 @@ def render_record_band(df, s, txt_col):
     return _finish(fig, ax, s, txt_col, y_lo, y_hi, zero_line=False), y_step
 
 
-def record_text(n_highs, n_lows):
-    parts = [f"{n} record {kind}{'s' if n != 1 else ''}" for n, kind in [(n_highs, "high"), (n_lows, "low")] if n]
+def record_text(n_highs, n_lows, tied_highs=0, tied_lows=0):
+    """"2 record highs (1 tied) · 1 record low": new records and ties both count, and ties are called out."""
+    parts = [f"{n} record {kind}{'s' if n != 1 else ''}" + (f" ({tied} tied)" if tied else "")
+             for n, tied, kind in [(n_highs, tied_highs, "high"), (n_lows, tied_lows, "low")] if n]
     return " · ".join(parts) or "No records set"
+
+
+def tied_counts(d, highs, lows):
+    """How many of the record highs / lows only tie the old record (the same value, not a new one)."""
+    return int((highs & (d["Actual High"] == d["Record High"])).sum()), int((lows & (d["Actual Low"] == d["Record Low"])).sum())
 
 
 # --- Year ranking (IEM autoplot #107 / #189 style) ---
@@ -946,7 +971,7 @@ def summary(df, s):
         avg, norm = (d["Actual High"] + d["Actual Low"]) / 2, (d["Normal High"] + d["Normal Low"]) / 2
         known = avg.notna() & norm.notna()
         above = int((avg[known] > norm[known]).sum())
-        return f"{record_text(int(highs.sum()), int(lows.sum()))} · {above} of {int(known.sum())} days above normal"
+        return f"{record_text(int(highs.sum()), int(lows.sum()), *tied_counts(d, highs, lows))} · {above} of {int(known.sum())} days above normal"
     if ct == "Year Ranking":
         d = df.dropna(subset=["Value"])
         hl = ranking_highlight(d, s)
