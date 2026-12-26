@@ -152,3 +152,32 @@ def test_encoded_clip_is_h264_at_29_97_fps_on_white(tmp_path):
 def test_odd_sizes_are_padded_to_even_for_h264(tmp_path):
     clip = video.render_video(DAYS, dict(SMALL, chart_type="Bar", width=641, height=361), "#022E67", "Wipe", 1.0)
     assert "642x362" in frames_in(clip, tmp_path)[1]
+
+
+def range_case():
+    from test_charts import legend_of
+    df, s = legend_of("Range Bars", value_kind="Date", height=360, rg_orient="Horizontal", rg_labels="Ends", rg_dot_labels="All",
+                      rg_dot_mode="Each year", rg_callout=True)
+    return df.iloc[:6].reset_index(drop=True), dict(s, width=640)
+
+
+def test_range_bars_grow_then_ticks_and_dots_come_in():
+    assert video.styles_for("Range Bars") == ["Grow", "Wipe"]
+    df, s = range_case()
+    start, bars, dots, end = (frame(df, s, "Grow", p) for p in (0.0, 0.4, 0.8, 1.0))
+    area = (60, 0, 640, 320)
+    assert ink(start, area) < ink(bars, area) < ink(dots, area) < ink(end, area)
+    navy = lambda img: int(((abs(img - np.array([2, 46, 103])).sum(axis=2)) < 30).sum())  # (the bars; dots and ticks have other colors)
+    assert navy(bars) > navy(start) and navy(bars) > 0
+
+
+def test_range_bars_last_frame_is_the_still_and_rows_land_in_order():
+    df, s = range_case()
+    still, _ = charts.render(df, s, "#022E67")
+    img = Image.open(io.BytesIO(still)).convert("RGBA")
+    white = Image.new("RGBA", img.size, "white"); white.alpha_composite(img)
+    last = frame(df, s, "Grow", 1.0)
+    assert abs(np.asarray(white.convert("RGB")).astype(int) - last).max() <= 6
+    mid = frame(df, s, "Grow", 0.3)
+    rows = [ink(mid, (60, y, 640, y + 40)) for y in range(10, 250, 40)]
+    assert rows[0] >= rows[-2]  # The first rows are further along than the later ones

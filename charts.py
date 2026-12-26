@@ -435,8 +435,8 @@ def _date_axis(ax, dates, s):
         ax.set_xlim(dates.min() - pad, dates.max() + pad)
 
 
-def _callout(ax, text, xy, s, txt_col, ha="center", offset=(0, 30), va="bottom"):
-    ax.annotate(text, xy=xy, xytext=offset, textcoords="offset points", ha=ha, va=va, zorder=6,
+def _callout(ax, text, xy, s, txt_col, ha="center", offset=(0, 30), va="bottom", alpha=1.0):
+    ax.annotate(text, xy=xy, xytext=offset, textcoords="offset points", ha=ha, va=va, zorder=6, alpha=alpha,
                 **_label_kw(s, txt_col))
 
 
@@ -981,14 +981,31 @@ def render_range_bars(df, s, txt_col):
         # Big on-air label sizes don't fit between rows: shrink them to the gap, as X axis labels do
         gap_px = (s['height'] * 0.8) / (len(d) + 0.55) * (1 - thick)
         s = dict(s, value_sz=min(s['value_sz'], max(12, gap_px / (stacked * 1.3 * 100 / 72))))
+    # Grow reveal: the bars run from their start to their end one row after another (the highlighted row last), then
+    # the Normal ticks and year dots come in. `grown[i]` and `extras[i]` are how far row i is along each stage.
+    anim = s.get('_anim')
+    grow = bool(anim and anim['style'] == "Grow")
+    n_rows = len(d)
+    order = [i for i in range(n_rows) if d["Label"].iloc[i] != hl] + [i for i in range(n_rows) if d["Label"].iloc[i] == hl]
+    rank = {row: r for r, row in enumerate(order)}
+    spread = 0.5
+
+    def stage(p, i):
+        start = rank[i] * spread / (n_rows - 1) if n_rows > 1 else 0.0
+        return motion.ease_out(motion.local(p, start, 1 - spread))
+    grown = [stage(motion.clamp(anim['p'] / 0.7), i) if grow else 1.0 for i in range(n_rows)]
+    extras = [stage(motion.clamp((anim['p'] - 0.55) / 0.45), i) if grow else 1.0 for i in range(n_rows)]
+    fade = lambda a: dict(alpha=a) if grow else {}  # (a still has no alpha, so it is drawn exactly as before)
     if full.any():
-        _bar(ax, horizontal, d.index[full], d.loc[full, "End"] - d.loc[full, "Start"],
+        scale = pd.Series(grown, index=d.index)[full]
+        _bar(ax, horizontal, d.index[full], (d.loc[full, "End"] - d.loc[full, "Start"]) * scale,
              [c for c, f in zip(colors, full) if f], thick, base=d.loc[full, "Start"])
     open_rows = ~full  # No end yet (e.g. this year's fall freeze hasn't happened): mark the start only
-    if open_rows.any():
+    if open_rows.any() and not (grow and not any(grown[i] > 0 for i in np.where(open_rows)[0])):
         pts = (d.loc[open_rows, "Start"], d.index[open_rows])
         ax.scatter(*(pts if horizontal else pts[::-1]), marker="|" if horizontal else "_", s=(s['marker_size'] * 2) ** 2,
-                   linewidths=4, color=[solid(c) for c, o in zip(colors, open_rows) if o], zorder=3)
+                   linewidths=4, color=[solid(c) for c, o in zip(colors, open_rows) if o], zorder=3,
+                   **fade(float(np.mean([grown[i] for i in np.where(open_rows)[0]]))))
     values = start + [e for e in end if pd.notna(e)] + [n for n in normals if pd.notna(n)]
     lo, hi = (min(values), max(values)) if values else (0.0, 10.0)
     span = (hi - lo) or 10.0
@@ -1015,6 +1032,8 @@ def render_range_bars(df, s, txt_col):
     # A year dot can sit right at a bar's end (the record year), so labels past the ends clear the dot's radius
     clear = s['marker_size'] * 0.9 + 2 if dots else 0
     for i in pos:
+        lk = dict(kw, **fade(motion.clamp((grown[i] - 0.6) / 0.4)))  # Labels appear as the bar lands
+        if grow and lk['alpha'] <= 0: continue
         if s['rg_labels'] == "Ends":
             texts = [(start[i], format_number(start[i], s), -1)] + ([(end[i], format_number(end[i], s), 1)] if pd.notna(end[i]) else [])
         elif s['rg_labels'] == "Length" and pd.notna(end[i]):
@@ -1028,30 +1047,31 @@ def render_range_bars(df, s, txt_col):
                 gap = s['value_sz'] * 0.45 + 2
                 if horizontal:
                     ax.annotate(text, (v, i - thick / 2 - 0.04), xytext=(gap, 0), textcoords="offset points",
-                                ha='left', va='bottom', **kw)
+                                ha='left', va='bottom', **lk)
                 else:
                     ax.annotate(text, (i - thick / 2 - 0.04, v), xytext=(0, gap), textcoords="offset points",
-                                ha='right', va='bottom', **kw)
+                                ha='right', va='bottom', **lk)
                 continue
             if above and horizontal:  # Above the bar, centered on the end (or the middle of the bar for the length)
                 mid = (start[i] + end[i]) / 2 if s['rg_labels'] == "Length" else v
-                ax.text(mid, i - thick / 2 - 0.04, text, ha='center', va='bottom', **kw)
+                ax.text(mid, i - thick / 2 - 0.04, text, ha='center', va='bottom', **lk)
             elif above:  # Vertical bars: beside the bar, level with the end
-                ax.text(i + thick / 2 + 0.04, v, text, ha='left', va='center', **kw)
+                ax.text(i + thick / 2 + 0.04, v, text, ha='left', va='center', **lk)
             elif horizontal:
                 ax.annotate(text, (v + side * pad, i), xytext=(side * clear, 0), textcoords="offset points",
-                            ha='left' if side > 0 else 'right', va='center', **kw)
+                            ha='left' if side > 0 else 'right', va='center', **lk)
             else:
                 ax.annotate(text, (i, v + side * pad), xytext=(0, side * clear), textcoords="offset points",
-                            ha='center', va='bottom' if side > 0 else 'top', **kw)
+                            ha='center', va='bottom' if side > 0 else 'top', **lk)
     xy = (lambda p, v: (v, p)) if horizontal else (lambda p, v: (p, v))  # (row position, value) -> point
     if normals and s['rg_normal']:
         half = thick * 0.75  # The tick reaches a little past the bar
         for i, n in enumerate(normals):
-            if pd.isna(n): continue
+            if pd.isna(n) or (grow and extras[i] <= 0): continue
+            lk = dict(kw, **fade(extras[i]))
             (x0, y0), (x1, y1) = xy(i - half, n), xy(i + half, n)
             ax.plot([x0, x1], [y0, y1], color=s['rg_normal_color'], linewidth=max(2, s['line_width'] * 0.6),
-                    solid_capstyle="butt", zorder=4)
+                    solid_capstyle="butt", zorder=4, **fade(extras[i]))
             if s['rg_normal_label']:
                 text = f"Normal {format_number(n, s)}"
                 if horizontal:
@@ -1064,11 +1084,11 @@ def render_range_bars(df, s, txt_col):
                     floor_right = (s['value_sz'] * 0.45 + 2) * 100 / 72 + len(format_number(start[i], s)) * char if floor_label else 0
                     left_edge = (n - y_lo) * px - len(text) * char / 2
                     if floor_label and left_edge < floor_right + 8:
-                        ax.text(n, i - half - 0.03, text, ha='left', va='bottom', **kw)
+                        ax.text(n, i - half - 0.03, text, ha='left', va='bottom', **lk)
                     else:
-                        ax.text(n, i - half - 0.03, text, ha='center', va='bottom', **kw)
+                        ax.text(n, i - half - 0.03, text, ha='center', va='bottom', **lk)
                 else:
-                    ax.text(i + half + 0.03, n, text, ha='left', va='center', **kw)
+                    ax.text(i + half + 0.03, n, text, ha='left', va='center', **lk)
     if dots:
         years = [y.strip() for y in str(s['rg_dot_years']).split(",")]
         for k, col in enumerate(dots):
@@ -1076,26 +1096,37 @@ def render_range_bars(df, s, txt_col):
             vals = d[col]
             ok = vals.notna()
             if not ok.any(): continue
-            x, y = zip(*[xy(i, v) for i, v in zip(d.index[ok], vals[ok])])
-            ax.scatter(x, y, s=(s['marker_size'] * 1.8) ** 2, color=solid(color), edgecolors=PALETTE["WI Navy"],
-                       linewidths=2, zorder=5, clip_on=False)  # A dot at the axis floor isn't cut in half
+            if grow:  # Each dot pops in (grows and fades up) with its row
+                for i, v in zip(d.index[ok], vals[ok]):
+                    if extras[i] <= 0: continue
+                    ax.scatter(*xy(i, v), s=(s['marker_size'] * 1.8 * (0.3 + 0.7 * extras[i])) ** 2, color=solid(color),
+                               edgecolors=PALETTE["WI Navy"], linewidths=2, zorder=5, clip_on=False, alpha=extras[i])
+            else:
+                x, y = zip(*[xy(i, v) for i, v in zip(d.index[ok], vals[ok])])
+                ax.scatter(x, y, s=(s['marker_size'] * 1.8) ** 2, color=solid(color), edgecolors=PALETTE["WI Navy"],
+                           linewidths=2, zorder=5, clip_on=False)  # A dot at the axis floor isn't cut in half
             idx = int(col.split()[1]) - 1
             label = years[idx] if idx < len(years) and years[idx] else col
             if s['rg_dot_labels'] == "All" or (s['rg_dot_labels'] == "Latest" and k == len(dots) - 1):
                 for i, v in zip(d.index[ok], vals[ok]):
+                    if grow and extras[i] <= 0: continue
+                    lk = dict(kw, **fade(extras[i]))
                     if horizontal:
-                        ax.text(v, i + thick / 2 + 0.05, label, ha='center', va='top', **kw)
+                        ax.text(v, i + thick / 2 + 0.05, label, ha='center', va='top', **lk)
                     else:
-                        ax.text(i - thick / 2 - 0.05, v, label, ha='right', va='center', **kw)  # Left of the bar; the Normal label is on the right
+                        ax.text(i - thick / 2 - 0.05, v, label, ha='right', va='center', **lk)  # Left of the bar; the Normal label is on the right
     if s['rg_callout'] and hl is not None:
         i = d["Label"].tolist().index(hl)
         if pd.notna(end[i]):
             text = range_length_text(start[i], end[i], s)
             extra = s['value_sz'] * 3.5 if s['rg_labels'] != "None" else 0
-            if horizontal:
-                _callout(ax, text, (end[i], i), s, txt_col, ha="left", va="center", offset=(12 + extra, 0))
+            seen = motion.ease_out(motion.local(anim['p'], 0.85, 0.15)) if grow else 1.0  # The call-out comes in last
+            if seen <= 0:
+                pass
+            elif horizontal:
+                _callout(ax, text, (end[i], i), s, txt_col, ha="left", va="center", offset=(12 + extra, 0), alpha=seen)
             else:
-                _callout(ax, text, (i, end[i]), s, txt_col, offset=(0, 20 + (s['value_sz'] * 1.6 if extra else 0)))
+                _callout(ax, text, (i, end[i]), s, txt_col, offset=(0, 20 + (s['value_sz'] * 1.6 if extra else 0)), alpha=seen)
     names = d["Label"].tolist()
     keep = [names.index(hl)] if hl else []
     _categories(ax, names, label_positions(names, s, keep=keep), horizontal)

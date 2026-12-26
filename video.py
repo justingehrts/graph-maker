@@ -11,8 +11,8 @@ import motion
 FPS = 30000 / 1001
 FPS_ARG = "30000/1001"
 STYLES = {"Bar": ["Grow (staggered)", "Grow (together)", "Wipe"], "Line": ["Draw on", "Wipe"],
-          "Running Total vs Normal": ["Draw on", "Wipe"]}
-ALL_STYLES = ["Grow (staggered)", "Grow (together)", "Draw on", "Wipe"]
+          "Running Total vs Normal": ["Draw on", "Wipe"], "Range Bars": ["Grow", "Wipe"]}
+ALL_STYLES = ["Grow (staggered)", "Grow (together)", "Draw on", "Grow", "Wipe"]
 
 
 def styles_for(chart_type):
