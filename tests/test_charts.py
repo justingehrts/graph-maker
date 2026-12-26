@@ -434,9 +434,8 @@ def test_range_bars_with_a_zero_floor(monkeypatch, orient):
         assert zero.x0 - axis.x1 >= 4  # Clear of the axis line (they touched before)
     else:
         assert zero.y0 - axis.y1 >= 4
-    if orient == "Horizontal":  # (Vertical bars can still crowd the Normal and year labels beside the bar: logged as a bug)
-        assert all(not a.overlaps(b) for i, (n1, a) in enumerate(seen["boxes"].items())
-                   for n2, b in list(seen["boxes"].items())[i + 1:])  # Nothing collides
+    assert all(not a.overlaps(b) for i, (n1, a) in enumerate(seen["boxes"].items())
+               for n2, b in list(seen["boxes"].items())[i + 1:])  # Nothing collides
 
 
 BAND = pd.DataFrame({"Date": pd.date_range("2025-07-01", "2025-07-10"), "Actual High": [90, 95, 100, 88, 80, 82, 84, 86, 88, 90],
@@ -503,3 +502,11 @@ def test_climo_band_ties_are_marked_and_counted(monkeypatch):
     assert sum(c.get_offsets().shape[0] for c in marks) == 3  # A tied high, a new high and a tied low
     assert [t.get_text() for t in ax.texts] == ["2 record highs (1 tied) · 1 record low (1 tied)"]
     assert charts.record_text(1, 0) == "1 record high" and charts.record_text(0, 0) == "No records set"
+
+
+def test_year_dots_are_not_clipped_at_the_axis(monkeypatch):
+    """A dot sitting exactly on the axis floor (0 inches of snow) is drawn whole, not cut in half."""
+    df = pd.DataFrame({"Label": ["Dec."], "Start": [0.0], "End": [17.3], "Dot 1": [0.0], "Dot 2": [5.0]})
+    ax = drawn_axes(monkeypatch, "Range Bars", df, value_kind="Number", y_start_zero=True, rg_dot_years="2024, 2025")
+    dots = [c for c in ax.collections if c.get_zorder() == 5]
+    assert dots and all(not c.get_clip_on() for c in dots)

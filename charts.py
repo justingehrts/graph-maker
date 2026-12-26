@@ -819,6 +819,11 @@ def render_range_bars(df, s, txt_col):
     tick_label = bool(normals) and s['rg_normal'] and s['rg_normal_label']
     dot_labels = bool(dots) and s['rg_dot_labels'] != "None"
     thick = 0.4 if (above or tick_label or dot_labels) else 0.7
+    stacked = int(tick_label) + int(dot_labels)  # Labels that share the gap between two rows
+    if stacked and s['rg_orient'] == "Horizontal" and len(d):
+        # Big on-air label sizes don't fit between rows: shrink them to the gap, as X axis labels do
+        gap_px = (s['height'] * 0.8) / (len(d) + 0.55) * (1 - thick)
+        s = dict(s, value_sz=min(s['value_sz'], max(12, gap_px / (stacked * 1.3 * 100 / 72))))
     if full.any():
         _bar(ax, horizontal, d.index[full], d.loc[full, "End"] - d.loc[full, "Start"],
              [c for c, f in zip(colors, full) if f], thick, base=d.loc[full, "Start"])
@@ -916,7 +921,7 @@ def render_range_bars(df, s, txt_col):
             if not ok.any(): continue
             x, y = zip(*[xy(i, v) for i, v in zip(d.index[ok], vals[ok])])
             ax.scatter(x, y, s=(s['marker_size'] * 1.8) ** 2, color=solid(color), edgecolors=PALETTE["WI Navy"],
-                       linewidths=2, zorder=5)
+                       linewidths=2, zorder=5, clip_on=False)  # A dot at the axis floor isn't cut in half
             idx = int(col.split()[1]) - 1
             label = years[idx] if idx < len(years) and years[idx] else col
             if s['rg_dot_labels'] == "All" or (s['rg_dot_labels'] == "Latest" and k == len(dots) - 1):
@@ -924,7 +929,7 @@ def render_range_bars(df, s, txt_col):
                     if horizontal:
                         ax.text(v, i + thick / 2 + 0.05, label, ha='center', va='top', **kw)
                     else:
-                        ax.text(i + thick / 2 + 0.05, v, label, ha='left', va='center', **kw)
+                        ax.text(i - thick / 2 - 0.05, v, label, ha='right', va='center', **kw)  # Left of the bar; the Normal label is on the right
     if s['rg_callout'] and hl is not None:
         i = d["Label"].tolist().index(hl)
         if pd.notna(end[i]):

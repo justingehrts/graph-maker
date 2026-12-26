@@ -630,3 +630,9 @@ def test_climo_band_new_controls():
     # The two date controls also reach the Running Total chart, which shares the date axis
     set_chart(at, "Running Total vs Normal")
     assert problems(at) == [] and "Date label spacing" in [s.label for s in at.selectbox]
+
+
+def test_opens_at_full_screen_size():
+    at = new()
+    assert (at.session_state.width, at.session_state.height) == (1744, 648)
+    assert at.session_state.value_sz == 36  # On-air value labels are big

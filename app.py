@@ -18,10 +18,10 @@ st.set_page_config(page_title="Max Graph Maker", page_icon="📊", layout="wide"
 # Chart settings: the master list for project files
 state_defaults = {
     'last_c1': '#285DA3', 'last_c2': '#A3BCC6', 'show_v2': False,
-    'chart_type': "Bar", 'width': 1920, 'height': 1080,
+    'chart_type': "Bar", 'width': 1744, 'height': 648,  # Full screen, as on air
     'x_sz': 28, 'y_sz': 28, 'y_step': 10.0, 'y_auto': True,
     'bar_gap': 0.22, 'y_start_zero': True, 'y_min': None, 'y_max': None,  # None: the axis range is automatic
-    'show_values': False, 'value_pos': "End", 'value_sz': 24,
+    'show_values': False, 'value_pos': "End", 'value_sz': 36,  # About what the on-air bar charts use (33 px digits with 21 bars, over 50 px with 5)
     'highlight_idxs': [], 'highlight_color': '#59C8FF',  # Rows of the table drawn in the highlight color
     'line_width': 8, 'marker_size': 15, 'marker_symbol': 'Circle',
     'x_rot': 0, 'x_label_every': "Auto", 'x_label_band': True,
@@ -805,10 +805,10 @@ with center:
     size_row = st.container()
     preview_box = st.container()
     with st.container(border=True, key="panel_table"):
-        cap, tmpl = st.columns([4, 1])
+        cap, tmpl = st.columns([2.2, 1.3])
         cap.markdown(f"**Data** <span style='color:#5B6576;font-size:13px'>&nbsp;Source: "
                      f"{st.session_state.source_notes[key]}</span>", unsafe_allow_html=True)
-        tmpl.download_button("Blank template (CSV)", dio.template_csv(key), file_name=f"{key.lower().replace(' ', '_').replace('&', 'and')}_template.csv",
+        tmpl.download_button("Blank CSV template", dio.template_csv(key), file_name=f"{key.lower().replace(' ', '_').replace('&', 'and')}_template.csv",
                              mime="text/csv", width="stretch")
 
         show_dates = st.session_state.value_kind == "Date"
@@ -1140,7 +1140,9 @@ txt_col = TEXT_COLORS["WI Navy"]  # Max's backgrounds are white
 
 # --- 6. PANEL & PREVIEW BACKGROUNDS ---
 st.html("<style>.st-key-panel_type, .st-key-panel_data, .st-key-panel_settings, .st-key-panel_table "
-        "{ background: #FFFFFF; } [data-testid='stMainBlockContainer'] { padding-top: 3.75rem; max-width: 1600px; }</style>")
+        "{ background: #FFFFFF; } [data-testid='stMainBlockContainer'] { padding-top: 3.75rem; max-width: 1600px; } "
+        "[data-testid='stFileUploaderDropzone'] { padding: 0.4rem 0.6rem; min-height: 0; } "
+        "[data-testid='stFileUploaderDropzoneInstructions'] small { display: none; }</style>")
 st.markdown("""<style> [data-testid="stImage"] { background-color: white; border-radius: 10px; padding: 20px; } </style>""", unsafe_allow_html=True)
 
 # --- 7. PREVIEW & EXPORT ---

@@ -4,16 +4,18 @@ A Streamlit app for building chart graphics for on-air weather segments, exporte
 
 ## Features
 
+- Start from the gallery: pick a **chart type** (Bars, Lines, Range bars or Daily climate band), then its **data**: your own table, or a station recipe that builds the table from ACIS. The editor has your data and import options on the left, the preview and the table in the middle, and the settings in tabs on the right (Chart, Colors, Labels, Axes, Grid)
 - Enter data in the table, paste cells straight from Excel/Google Sheets, or import a CSV/Excel file (first column = labels, next 1–2 columns = numbers)
 - Bar or line charts with one or two series, any number of highlighted points, and optional data labels, which can sit past the end of each bar or inside it (in White or WI Navy, whichever reads better on the bar)
-- ★ Climate presets (pick them in the Chart Type row at the top) that can pull a station's full daily history from ACIS (the official NWS data behind xmACIS and NOWData) and are styled after IEM's autoplots:
+- Station recipes (the "Station:" choices under Data) that can pull a station's full daily history from ACIS (the official NWS data behind xmACIS and NOWData) and are styled after IEM's autoplots:
   - **Running Total vs Normal** (like #172): season-to-date rain or snow against normal, with the range of all years and the highest/lowest years. A season can start on Jan 1, Jul 1 (snow), Oct 1 (water year) or a meteorological season start (Mar 1, Jun 1, Sep 1, Dec 1)
-  - **Climo Band** (like #113, "Daily Climatology"): daily highs and lows over warm/cool record bands and the normal range, for a month or a full year, with new records marked
+  - **Climo Band** (like #113, "Daily Climatology"; the Daily climate band chart type): daily highs and lows over warm/cool record bands and the normal range, for a month or a full year, with new and tied records marked and counted. The record bands can be turned off (keeping the normal range and the record lines), each band has its own opacity, the record lines have a thickness, and the date labels can be spaced as you like and shown as 4/1
   - **Year Ranking** (like #107 / #189): every year on record, by year or sorted, with one year highlighted and ranked (e.g. "5th wettest of 133 years"), an average line and an optional trend line
-  - **Range Bars** (like #10): floating bars from a start to an end. From station data the app builds the growing season for every year: the last spring and first fall low at or below a threshold (32° and below by default, the NWS definition of a freeze)
+  - **Range Bars** (like #10): floating bars from a start to an end, with an optional light track behind them, labels on the line or above the bar, a Normal tick and up to five dots for recent years (one color or a color per year, from the palette and its tints and shades). Two station recipes: **freeze seasons** (the last spring and first fall low at or below a threshold, 32° by default, the NWS definition of a freeze, for every year) and **monthly totals vs normal** (each month's least and most rain or snow, the normal, and the last few years). A color key shows under the preview but isn't part of the PNG
 - Horizontal bars for Bar charts and Year Ranking, suited to sorted top-N lists and named rows (cities, event types)
 - Import the data behind any IEM autoplot by pasting the autoplot's page link
 - Number formatting: decimal places, prefix/suffix units (e.g. `°`, `%`, `"`), thousands separators
+- Canvas size presets for on-air panels: **Partial screen** (1352 × 648) and **Full screen** (1744 × 648). The app opens at Full screen, with value labels sized like the on-air bar charts. Range bars shrink their own labels to fit between rows
 - Control over size, colors, gridlines, axis interval and label rotation
 - Optional fixed value-axis range (Y minimum and maximum, blank for automatic), e.g. 0 to 100 so percent bars compare from graphic to graphic
 - X axis labels fit themselves: long names wrap onto two lines, names that still don't fit shrink, and years or numbers are skipped evenly (highlighted bars always keep their label)
@@ -21,12 +23,12 @@ A Streamlit app for building chart graphics for on-air weather segments, exporte
   - **Text and axes** (including data labels and call-outs): always WI Navy, for Max's white backgrounds. Vertical charts put their X axis labels in white on a WI Navy strip (can be turned off under Axes)
   - **Bars, lines and markers:** WI Navy, Highlight Blue, Breaking Red (for Weather Impact Alert states), Blue, Yellow, Green, Coral or Gray (no White, which would vanish on Max's white background)
   - **Bar gradients:** Navy, Highlight Blue and Red, for Bar charts, Year Ranking and Range Bars; the stronger color is at the bar's end
-  - **Gridlines:** White, WI Navy or Gray
+  - **Gridlines:** WI Navy or Gray (White would vanish on Max's white background)
   - **Shaded bands** (record and normal ranges, above/below-normal fills) keep their own color pickers for now
   - Older project files with other colors load with each one changed to the closest palette color
 - No titles or legends: those are added in Max
-- Download the chart as a transparent PNG
-- Save and reload your data and settings as a project (JSON) file
+- Download the chart as a transparent PNG (the **Download PNG** button in the top bar)
+- Save and reload your data and settings as a project (JSON) file (**Save project** in the top bar; open one from the gallery)
 
 ## Data sources
 
