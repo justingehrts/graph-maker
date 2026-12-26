@@ -271,6 +271,17 @@ def _finish(fig, ax, s, txt_col, y_lo, y_hi, zero_line=True, horizontal=False, f
     category labels that would overlap.
     """
     x_size = s['x_sz']
+    note = str(s.get('note_text') or "").strip()
+    note_top = 1.0
+    if note:  # A row above the plot for the note, so it never sits on a bar
+        txt = fig.text(0, 1, note, fontproperties=_font('data'), fontsize=s['note_sz'], color=txt_col, va='top',
+                       ha='left')
+        fig_px = fig.get_figheight() * fig.dpi
+        note_px = txt.get_window_extent(fig.canvas.get_renderer()).height
+        note_top = 1 - (note_px * 1.5 + 10) / fig_px
+        txt.set_position((0, 1 - 10 / fig_px))
+    layout = lambda: fig.tight_layout(rect=(0, 0, 1, note_top))
+    value_side = 'bottom' if horizontal else 'left'
 
     def style_ticks():
         ax.tick_params(axis='y' if horizontal else 'x', colors=txt_col, width=3, length=8, zorder=4)
@@ -282,13 +293,17 @@ def _finish(fig, ax, s, txt_col, y_lo, y_hi, zero_line=True, horizontal=False, f
             if not horizontal: tick.set_rotation(s['x_rot'])
 
     style_ticks()
+    if not s.get('y_show', True):  # No numbers or tick marks on the value axis (the values are on the bars)
+        if horizontal: ax.tick_params(axis='x', which='both', length=0, labelbottom=False)
+        else: ax.tick_params(axis='y', which='both', length=0, labelleft=False)
+        ax.spines[value_side].set_visible(False)
     if fit_labels and not horizontal:
-        fig.tight_layout()  # The axes' final width decides how much room each label has
+        layout()  # The axes' final width decides how much room each label has
         x_size = _fit_labels(fig, ax, s, **fit_labels)
         style_ticks()
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
-    for side in ['left', 'bottom']:
+    for side in ['left', 'bottom']:  # (a hidden value axis stays hidden)
         ax.spines[side].set_linewidth(4); ax.spines[side].set_color(txt_col); ax.spines[side].set_zorder(4)
     if zero_line and y_lo < 0 < y_hi:  # Baseline when the data crosses zero
         (ax.axvline if horizontal else ax.axhline)(0, color=txt_col, linewidth=2, zorder=4)
@@ -296,14 +311,27 @@ def _finish(fig, ax, s, txt_col, y_lo, y_hi, zero_line=True, horizontal=False, f
         ax.grid(True, axis='x' if horizontal else 'y', color=s['grid_color'], alpha=s['grid_alpha'], linewidth=s['grid_width'],
                 linestyle=GRID_STYLES[s['grid_style']], zorder=1)
     ax.set_axisbelow(True)
-    band = s.get('x_label_band') and not horizontal
-    if band:  # White category labels centered in a WI Navy strip under the plot
+    mode = _strip_mode(s) if not horizontal else "None"
+    chosen = _chosen_strip(s)
+    if mode == "Only chosen labels" and not chosen: mode = "None"
+    if mode == "Only chosen labels" and s['chart_type'] not in ("Bar", "Line"): mode = "All labels"
+    if mode == "All labels":  # White category labels centered in a WI Navy strip under the plot
         pad_pt = x_size * 0.45
         ax.tick_params(axis='x', which='both', length=0, pad=pad_pt, labelcolor=STRIP_TEXT)
         ax.spines['bottom'].set_visible(False)
-    fig.tight_layout()
-    if band:
+    elif mode == "Only chosen labels":  # The axis line stays; the strip and white labels are under the chosen slots
+        pad_pt = x_size * 0.45
+        ax.tick_params(axis='x', which='both', length=0, pad=pad_pt)
+    layout()
+    if mode == "All labels":
         _label_strip(fig, ax, pad_pt)
+    elif mode == "Only chosen labels":
+        _label_strip(fig, ax, pad_pt, chosen)
+        for t in ax.xaxis.get_major_ticks():
+            if abs(t.get_loc() - round(t.get_loc())) < 1e-6 and int(round(t.get_loc())) in chosen:
+                t.label1.set_color(STRIP_TEXT)
+    if note:
+        txt.set_position((ax.get_position().x0, txt.get_position()[1]))
     for tick in ax.get_xticklabels() + ax.get_yticklabels():  # Bold formatting on the axis text
         tick.set_path_effects([pe.withStroke(linewidth=AXIS_BOLD * tick.get_fontsize(), foreground=tick.get_color())])
     buf = io.BytesIO()
@@ -312,8 +340,29 @@ def _finish(fig, ax, s, txt_col, y_lo, y_hi, zero_line=True, horizontal=False, f
     return buf.getvalue()
 
 
-def _label_strip(fig, ax, pad_pt):
-    """The WI Navy strip behind the X axis labels: as tall as the tallest label (rotated ones too) plus padding."""
+def _strip_mode(s):
+    """"All labels", "None" or "Only chosen labels"; older callers passed True/False as x_label_band."""
+    mode = s.get('x_label_strip')
+    if mode is None:
+        mode = "All labels" if s.get('x_label_band') else "None"
+    return mode
+
+
+def _chosen_strip(s):
+    """The category positions that get a strip when the strip is for chosen labels only (Bar and Line charts)."""
+    if _strip_mode(s) != "Only chosen labels" or s['chart_type'] not in ("Bar", "Line"):
+        return []
+    return sorted({i for i in s.get('strip_idxs', []) if isinstance(i, int) and not isinstance(i, bool) and i >= 0})
+
+
+def _split_label(text):
+    """"2 AM" on two lines ("2" over "AM"): split at the first space."""
+    return re.sub(r"\s+", "\n", str(text).strip(), count=1)
+
+
+def _label_strip(fig, ax, pad_pt, chosen=None):
+    """The WI Navy strip behind the X axis labels: as tall as the tallest label (rotated ones too) plus padding.
+    `chosen` (category positions) limits it to those slots, as on the Max graphics with a strip under only some days."""
     renderer = fig.canvas.get_renderer()
     lo, hi = sorted(ax.get_xlim())
     shown = [t.label1 for t in ax.xaxis.get_major_ticks()
@@ -328,8 +377,21 @@ def _label_strip(fig, ax, pad_pt):
         if ext.x0 < box.x0: t.set_horizontalalignment('left')
         elif ext.x1 > box.x1: t.set_horizontalalignment('right')
     frac = band_px / box.height
-    ax.add_patch(Rectangle((0, -frac), 1, frac, transform=ax.transAxes, clip_on=False, color=STRIP_COLOR,
-                           linewidth=0, zorder=0.2))
+    if chosen is None:
+        spans = [(0, 1, ax.transAxes)]
+    else:  # One strip per run of neighboring categories, in data units across and axes units down
+        runs, start = [], None
+        for i in chosen:
+            if start is not None and i == prev + 1:
+                prev = i
+                continue
+            if start is not None: runs.append((start, prev))
+            start = prev = i
+        if start is not None: runs.append((start, prev))
+        spans = [(a - 0.5, b - a + 1, ax.get_xaxis_transform()) for a, b in runs]
+    for left, width, tf in spans:
+        ax.add_patch(Rectangle((left, -frac), width, frac, transform=tf, clip_on=False, color=STRIP_COLOR,
+                               linewidth=0, zorder=0.2))
 
 
 DATE_EVERY = {"Every day": 1, "Every 2nd day": 2, "Every 3rd day": 3, "Every 5th day": 5, "Every week": 7,
@@ -531,9 +593,11 @@ def render_basic(df, s, txt_col):
                     ax.text(i, v + offset if v >= 0 else v - offset, format_number(v, s), ha='center',
                             va='bottom' if v >= 0 else 'top', zorder=5, **label_kw)
 
-    _categories(ax, labels, label_positions(labels, s, keep=marked), horizontal)
+    kept = sorted(set(marked) | {i for i in _chosen_strip(s) if i < len(labels)})  # These labels are always shown
+    shown_labels = [_split_label(t) for t in labels] if s.get('x_label_split', "Off") != "Off" and not horizontal else labels
+    _categories(ax, shown_labels, label_positions(labels, s, keep=kept), horizontal)
     y_step = _style_y(ax, s, txt_col, y_lo, y_hi, axis="x" if horizontal else "y")
-    fit = dict(labels=labels, keep=set(marked), thin=s['x_label_every'] == "Auto")
+    fit = dict(labels=shown_labels, keep=set(kept), thin=s['x_label_every'] == "Auto")
     return _finish(fig, ax, s, txt_col, y_lo, y_hi, horizontal=horizontal, fit_labels=fit), y_step
 
 

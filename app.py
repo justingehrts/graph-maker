@@ -24,7 +24,8 @@ state_defaults = {
     'show_values': False, 'value_pos': "End", 'value_sz': 36,  # About what the on-air bar charts use (33 px digits with 21 bars, over 50 px with 5)
     'highlight_idxs': [], 'highlight_color': '#59C8FF',  # Rows of the table drawn in the highlight color
     'line_width': 8, 'marker_size': 15, 'marker_symbol': 'Circle',
-    'x_rot': 0, 'x_label_every': "Auto", 'x_label_band': True,
+    'x_rot': 0, 'x_label_every': "Auto", 'x_label_strip': "All labels", 'strip_idxs': [], 'x_label_split': "Off",
+    'y_show': True, 'note_text': "", 'note_sz': 26,
     'value_kind': "Number",  # "Date": values are days of the year (e.g. last 80° day by year), shown as "Oct 18"
     'num_decimals': "Auto", 'num_prefix': "", 'num_suffix': "", 'num_thousands': False, 'axis_units': False,
     'grid_show': True, 'grid_color': '#022E67', 'grid_alpha': 0.6, 'grid_width': 0.8, 'grid_style': "Solid",
@@ -128,20 +129,21 @@ CHOICES = {'chart_type': dio.CHART_TYPES, 'marker_symbol': MARKER_SYMBOLS,
            'rg_dot_mode': ["One color", "Each year"], 'rg_dot_labels': ["None", "Latest", "All"],
            'rg_source': ["Freeze seasons", "Monthly totals"], 'rg_mvar': ["Snowfall", "Rain"],
            'rg_mperiod': list(MONTH_SETS), 'rg_mmonth': MONTHS,
-           'value_pos': ["End", "Inside"]}
+           'value_pos': ["End", "Inside"], 'x_label_strip': ["All labels", "None", "Only chosen labels"],
+           'x_label_split': ["Off", "Split at the first space"]}
 RANGES = {
     'width': (100, 7680), 'height': (100, 7680), 'x_sz': (10, 100), 'y_sz': (10, 100),
     'value_sz': (5, 80), 'line_width': (1, 25), 'marker_size': (1, 50), 'x_rot': (-90, 90),
     'bar_gap': (0.0, 0.9), 'y_step': (0.01, 1e9), 'grid_alpha': (0.0, 1.0), 'grid_width': (0.5, 8.0),
     'rt_fill_alpha': (0.0, 1.0), 'rt_env_alpha': (0.0, 1.0), 'rb_band_alpha': (0.0, 1.0), 'rb_normal_alpha': (0.0, 1.0), 'rb_record_line_w': (0.5, 8.0), 'yr_top_n': (0, 500),
-    'rg_last_n': (0, 500), 'rg_track_alpha': (0.1, 1.0), 'rg_ndots': (0, 5),
+    'rg_last_n': (0, 500), 'rg_track_alpha': (0.1, 1.0), 'rg_ndots': (0, 5), 'note_sz': (10, 100),
 }
 COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'grid_color', 'rt_obs_color', 'rt_norm_color',
               'rt_env_color', 'rt_high_color', 'rt_low_color', 'rt_surplus_color', 'rt_deficit_color',
               'rb_bar_color', 'rb_high_color', 'rb_low_color', 'rb_normal_color', 'rb_rec_high_color',
               'rb_rec_low_color', 'rb_record_color', 'rb_rec_high_line', 'rb_rec_low_line', 'rb_mark_color',
               'yr_color', 'yr_hl_color', 'yr_avg_color', 'yr_trend_color', 'rg_color', 'rg_hl_color', 'rg_avg_color', 'rg_track_color', 'rg_normal_color', 'rg_dot_color', *DOT_COLOR_KEYS]
-TEXT_KEYS = {'num_prefix': 8, 'num_suffix': 8, 'yr_word': 20, 'yr_highlight': 12, 'rg_highlight': 40, 'rg_dot_years': 60}  # Free-text settings and their max length
+TEXT_KEYS = {'num_prefix': 8, 'num_suffix': 8, 'yr_word': 20, 'yr_highlight': 12, 'rg_highlight': 40, 'rg_dot_years': 60, 'note_text': 60}  # Free-text settings and their max length
 
 def sanitize_setting(key, val):
     """Return a value safe to put into the widget for `key`, or None if it can't be used."""
@@ -159,7 +161,7 @@ def sanitize_setting(key, val):
         return val.upper() if isinstance(val, str) and val.upper() in PALETTE_SETS[key].values() else None
     if key in COLOR_KEYS:
         return val if isinstance(val, str) and re.fullmatch(r'#[0-9A-Fa-f]{6}', val) else None
-    if key == 'highlight_idxs':
+    if key in ('highlight_idxs', 'strip_idxs'):
         ok = isinstance(val, list) and all(isinstance(i, int) and not isinstance(i, bool) and i >= 0 for i in val)
         return sorted(set(val))[:500] if ok else None
     if isinstance(state_defaults.get(key), bool):
@@ -209,11 +211,15 @@ def set_preset_color(target_key, color_hex):
     """Native callback to update color instantly without double-reruns."""
     st.session_state[target_key] = color_hex
 
-CANVAS_PRESETS = {"Partial screen": (1352, 648), "Full screen": (1744, 648)}  # (width, height) in px
+CANVAS_PRESETS = {"Partial screen": (1352, 648), "Narrow partial": (1120, 648), "Full screen": (1744, 648)}  # (width, height) in px
 
 def set_canvas_size(width, height):
     """Callback for the canvas size preset buttons."""
     st.session_state['width'], st.session_state['height'] = width, height
+
+def set_look(clean):
+    """Callback for the Standard / Clean look buttons: a shortcut that flips the Y axis, gridlines and value labels."""
+    st.session_state['y_show'], st.session_state['grid_show'], st.session_state['show_values'] = not clean, not clean, clean
 
 RANK_WORD_PAIRS = [("highest", "lowest"), ("wettest", "driest"), ("snowiest", "least snowy"), ("warmest", "coldest"),
                    ("latest", "earliest")]
@@ -325,6 +331,9 @@ def handle_json():
     old_highlight = settings.pop('highlight_idx', None)  # Earlier projects highlighted one row ("None" or its number)
     if 'highlight_idxs' not in settings and isinstance(old_highlight, int) and not isinstance(old_highlight, bool):
         settings['highlight_idxs'] = [old_highlight]
+    old_band = settings.pop('x_label_band', None)  # Earlier projects: the strip was a checkbox
+    if 'x_label_strip' not in settings and isinstance(old_band, bool):
+        settings['x_label_strip'] = "All labels" if old_band else "None"
     if 'rb_normal_alpha' not in settings:  # Older projects: one opacity covered every band, and the thin record lines
         band = settings.get('rb_band_alpha', 1.0)
         settings['rb_normal_alpha'] = band if settings.get('rb_band_style', "Layered") == "Layered" else min(1.0, band + 0.3)
@@ -618,7 +627,7 @@ def shape_thumbnail(shape):
     ct = next(iter(SHAPES[shape]['sources'].values()))
     df = dio.sample_data(dio.schema_key(ct))
     s = dict(state_defaults, chart_type=ct, width=480, height=270, x_sz=11, y_sz=11, value_sz=10, line_width=3,
-             marker_size=4, x_label_band=False, show_values=False, value_kind="Date" if ct == "Range Bars" else "Number",
+             marker_size=4, x_label_strip="None", show_values=False, value_kind="Date" if ct == "Range Bars" else "Number",
              rg_last_n=6, rg_track=True, rg_avg_lines=False, x_label_every="Auto")
     return charts.render(df, s, TEXT_COLORS["WI Navy"])[0]
 
@@ -901,6 +910,18 @@ with right:
             cw, ch = st.columns(2)
             cw.number_input("Width (px)", *RANGES['width'], step=10, key='width')
             ch.number_input("Height (px)", *RANGES['height'], step=10, key='height')
+            if ct in ("Bar", "Line"):
+                ss = st.session_state
+                look = ("Clean" if not ss.y_show and not ss.grid_show and ss.show_values
+                        else "Standard" if ss.y_show and ss.grid_show and not ss.show_values else None)
+                st.markdown("Look")
+                lk = st.columns(2)
+                for col, name in zip(lk, ("Standard", "Clean")):
+                    col.button(name, key=f"look_{name}", width="stretch", on_click=set_look, args=(name == "Clean",),
+                               type="primary" if look == name else "secondary")
+                st.caption("A shortcut. Clean hides the Y axis and gridlines and shows values on the chart; each is still "
+                           "its own control (Axes, Grid and Labels tabs). Standard turns the axis and gridlines back on "
+                           "and the values off.")
             if ct == "Line":
                 st.slider("Line thickness", *RANGES['line_width'], key='line_width')
                 st.slider("Point size", *RANGES['marker_size'], key='marker_size')
@@ -1092,8 +1113,18 @@ with right:
             cs.text_input("Suffix", key='num_suffix', max_chars=TEXT_KEYS['num_suffix'], placeholder='e.g. ° % " mph')
             st.checkbox("Prefix and suffix on the Y axis too", key='axis_units')
             st.checkbox("Thousands separator (1,000)", key='num_thousands')
+            st.divider()
+            st.text_input("Note at top left", key='note_text', max_chars=TEXT_KEYS['note_text'],
+                          placeholder='e.g. AVG. HIGH: 39°',
+                          help="A line of text above the chart, as on the Max graphics. It gets its own row, so it never "
+                               "covers the data. Leave blank for none.")
+            if st.session_state.note_text.strip():
+                st.slider("Note size", *RANGES['note_sz'], key='note_sz')
 
         with tabs[3]:
+            st.checkbox("Show Y axis labels", key='y_show',
+                        help="Turn off to hide the numbers and line along the value axis (on a horizontal chart, the "
+                             "bottom). Pair it with values on the chart.")
             st.checkbox("Automatic Y interval", key='y_auto', help="Picks a round interval with about 10 or fewer steps.")
             if not st.session_state.y_auto:
                 st.number_input("Y Interval", min_value=RANGES['y_step'][0], max_value=RANGES['y_step'][1], key='y_step')
@@ -1124,9 +1155,22 @@ with right:
                                   "crowd, pick a wider spacing, a smaller X label size, or rotate them.")
             st.slider("X axis label size", *RANGES['x_sz'], key='x_sz')
             st.slider("X label rotation (degrees)", *RANGES['x_rot'], key='x_rot')
+            if ct in ("Bar", "Line") and not horizontal_chart():
+                st.selectbox("Two-line labels", CHOICES['x_label_split'], key='x_label_split',
+                             help="Puts a label like \"2 AM\" on two lines (2 over AM).")
             if not horizontal_chart():
-                st.checkbox("Navy strip behind X axis labels", key='x_label_band',
-                            help="White labels on a WI Navy strip under the chart, as on Weather Impact bar graphics.")
+                strip_options = CHOICES['x_label_strip'] if ct in ("Bar", "Line") else CHOICES['x_label_strip'][:2]
+                if st.session_state.x_label_strip not in strip_options:
+                    st.session_state.x_label_strip = "All labels"
+                st.selectbox("Navy strip behind X axis labels", strip_options, key='x_label_strip',
+                             help="White labels on a WI Navy strip under the chart, as on Weather Impact bar graphics. "
+                                  "\"Only chosen labels\" puts it under just the labels you pick (e.g. the weekend).")
+                if st.session_state.x_label_strip == "Only chosen labels":
+                    strip_labels = df_clean["Label"].tolist()
+                    st.session_state.strip_idxs = [i for i in st.session_state.strip_idxs if i < len(strip_labels)]
+                    st.multiselect("Labels with a strip", list(range(len(strip_labels))), key='strip_idxs',
+                                   format_func=lambda i: highlight_option_label(i, strip_labels), placeholder="None",
+                                   help="These labels always show, even when the label spacing would skip them.")
 
         with tabs[4]:
             st.checkbox("Show gridlines", key='grid_show')
@@ -1147,14 +1191,13 @@ st.markdown("""<style> [data-testid="stImage"] { background-color: white; border
 
 # --- 7. PREVIEW & EXPORT ---
 with size_row:
-    sc = st.columns([1, 1, 2.2], vertical_alignment="center")
+    sc = st.columns([1, 1.05, 1, 1.5], vertical_alignment="center")
     for col, (name, (w, h)) in zip(sc, CANVAS_PRESETS.items()):
         current = (st.session_state.width, st.session_state.height) == (w, h)
         col.button(name, key=f"canvas_{name}", width="stretch", help=f"{w} × {h} px", on_click=set_canvas_size,
                    args=(w, h), type="primary" if current else "secondary")
-    size_name = next((n for n, wh in CANVAS_PRESETS.items() if wh == (st.session_state.width, st.session_state.height)),
-                     "Custom size")
-    sc[2].caption(f"{size_name} · {st.session_state.width} × {st.session_state.height} px · transparent PNG")
+    custom = (st.session_state.width, st.session_state.height) not in CANVAS_PRESETS.values()
+    sc[3].caption(f"{'Custom size · ' if custom else ''}{st.session_state.width} × {st.session_state.height} px · transparent PNG")
 
 settings = {k: st.session_state[k] for k in state_defaults}
 with preview_box:

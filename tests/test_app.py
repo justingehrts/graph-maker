@@ -438,11 +438,50 @@ def test_label_position_inside():
     assert not [r for r in at.radio if r.label == "Label position"]
 
 
-def test_label_strip_checkbox_for_vertical_charts_only():
+def test_label_strip_choice_for_vertical_charts_only():
     at = new()
-    assert widget(at, "checkbox", "Navy strip behind X axis labels").value is True
+    assert widget(at, "selectbox", "Navy strip behind X axis labels").value == "All labels"
+    assert not [m for m in at.multiselect if m.label == "Labels with a strip"]
+    widget(at, "selectbox", "Navy strip behind X axis labels").set_value("Only chosen labels").run()
+    widget(at, "multiselect", "Labels with a strip").set_value([1, 2]).run()
+    assert at.session_state.strip_idxs == [1, 2] and problems(at) == []
     widget(at, "radio", "Bar direction").set_value("Horizontal").run()
-    assert not [c for c in at.checkbox if c.label == "Navy strip behind X axis labels"] and problems(at) == []
+    assert not [c for c in at.selectbox if c.label == "Navy strip behind X axis labels"] and problems(at) == []
+
+
+def test_chosen_strip_choice_is_reset_for_charts_that_cannot_use_it():
+    at = new()
+    widget(at, "selectbox", "Navy strip behind X axis labels").set_value("Only chosen labels").run()
+    set_chart(at, "Year Ranking")
+    assert at.session_state.x_label_strip == "All labels" and problems(at) == []
+
+
+def test_narrow_partial_preset_and_custom_caption():
+    at = new()
+    widget(at, "button", "Narrow partial").click().run()
+    assert (at.session_state.width, at.session_state.height) == (1120, 648) and problems(at) == []
+    widget(at, "number_input", "Width (px)").set_value(1000).run()
+    assert any("Custom size" in c.value for c in at.caption)
+
+
+def test_clean_look_is_a_shortcut_for_the_separate_controls():
+    at = new()
+    widget(at, "button", "Clean").click().run()
+    assert (at.session_state.y_show, at.session_state.grid_show, at.session_state.show_values) == (False, False, True)
+    assert widget(at, "checkbox", "Show Y axis labels").value is False  # Still its own control
+    widget(at, "checkbox", "Show gridlines").set_value(True).run()  # Changing one leaves the others alone
+    assert at.session_state.y_show is False and at.session_state.show_values is True
+    widget(at, "button", "Standard").click().run()
+    assert (at.session_state.y_show, at.session_state.grid_show, at.session_state.show_values) == (True, True, False)
+    assert problems(at) == []
+
+
+def test_note_size_appears_with_a_note():
+    at = new()
+    assert not [s for s in at.slider if s.label == "Note size"]
+    next(w for w in at.text_input if w.label == "Note at top left").set_value("AVG. HIGH: 39°").run()
+    widget(at, "slider", "Note size").set_value(40).run()
+    assert at.session_state.note_sz == 40 and problems(at) == []
 
 
 def test_white_is_not_a_bar_or_line_color():

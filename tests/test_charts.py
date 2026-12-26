@@ -6,6 +6,7 @@ from pathlib import Path
 import matplotlib.colors
 from matplotlib.transforms import Bbox
 import pandas as pd
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 import pytest
 
 import charts
@@ -121,7 +122,7 @@ def test_label_strip_on_every_vertical_chart(monkeypatch, ct):
 
 def test_no_strip_when_off_or_horizontal(monkeypatch):
     df = dio.sample_data("Basic")
-    assert not strips(drawn_axes(monkeypatch, "Bar", df, x_label_band=False))
+    assert not strips(drawn_axes(monkeypatch, "Bar", df, x_label_strip="None"))
     ax = drawn_axes(monkeypatch, "Bar", df, bar_orient="Horizontal")
     assert not strips(ax) and all(t.get_color() == "#022E67" for t in ax.get_yticklabels())
 
@@ -221,7 +222,7 @@ def assert_no_overlap(labels):
 @pytest.mark.parametrize("names, kw", [
     (CITIES, {}),
     (AIRPORTS, {}),
-    (CITIES, dict(x_label_band=False)),
+    (CITIES, dict(x_label_strip="None")),
     ([str(y) for y in range(1990, 2026)], {}),
     ([str(y) for y in range(1990, 2026)], dict(show_values=True, x_sz=40)),
     ([f"Station {i}" for i in range(30)], {}),
@@ -510,3 +511,74 @@ def test_year_dots_are_not_clipped_at_the_axis(monkeypatch):
     ax = drawn_axes(monkeypatch, "Range Bars", df, value_kind="Number", y_start_zero=True, rg_dot_years="2024, 2025")
     dots = [c for c in ax.collections if c.get_zorder() == 5]
     assert dots and all(not c.get_clip_on() for c in dots)
+
+
+HOURS = pd.DataFrame({"Label": [f"{h} AM" for h in range(2, 8)], "Value 1": [52, 50, 49, 48, 50, 55], "Value 2": [None] * 6})
+
+
+def label_colors(ax):
+    return {int(round(t.get_loc())): t.label1.get_color() for t in ax.xaxis.get_major_ticks() if t.label1.get_text()}
+
+
+def test_strip_under_only_the_chosen_labels(monkeypatch):
+    ax = drawn_axes(monkeypatch, "Bar", HOURS, x_label_strip="Only chosen labels", strip_idxs=[2, 3])
+    [strip] = strips(ax)  # Neighbors share one strip, centered on their slots
+    assert (strip.get_x(), strip.get_width()) == (1.5, 2)
+    colors = label_colors(ax)
+    assert colors[2] == colors[3] == "#FFFFFF" and colors[0] == colors[5] == "#022E67"
+    assert ax.spines['bottom'].get_visible()  # The axis line stays
+    apart = drawn_axes(monkeypatch, "Bar", HOURS, x_label_strip="Only chosen labels", strip_idxs=[0, 4])
+    assert len(strips(apart)) == 2
+
+
+def test_chosen_labels_are_never_skipped(monkeypatch):
+    df = pd.DataFrame({"Label": [f"{h} AM" for h in range(1, 25)], "Value 1": list(range(24)), "Value 2": [None] * 24})
+    ax = drawn_axes(monkeypatch, "Bar", df, x_label_strip="Only chosen labels", strip_idxs=[7], x_sz=60, width=900)
+    assert 7 in label_colors(ax)
+
+
+def test_chosen_strip_with_no_labels_or_a_horizontal_chart_draws_nothing(monkeypatch):
+    assert not strips(drawn_axes(monkeypatch, "Bar", HOURS, x_label_strip="Only chosen labels", strip_idxs=[]))
+    assert not strips(drawn_axes(monkeypatch, "Bar", HOURS, x_label_strip="Only chosen labels", strip_idxs=[1],
+                                 bar_orient="Horizontal"))
+
+
+def test_older_callers_can_still_pass_the_strip_as_true_or_false(monkeypatch):
+    assert strips(drawn_axes(monkeypatch, "Bar", HOURS, x_label_strip=None, x_label_band=True))
+    assert not strips(drawn_axes(monkeypatch, "Bar", HOURS, x_label_strip=None, x_label_band=False))
+
+
+def test_two_line_labels(monkeypatch):
+    split = drawn_axes(monkeypatch, "Bar", HOURS, x_label_split="Split at the first space", width=1744)
+    assert [t.get_text() for t in split.get_xticklabels()][:2] == ["2\nAM", "3\nAM"]
+    plain = drawn_axes(monkeypatch, "Bar", HOURS, x_label_split="Off", width=1744)
+    assert [t.get_text() for t in plain.get_xticklabels()][:2] == ["2 AM", "3 AM"]
+    one_word = pd.DataFrame({"Label": ["Mon", "Tue"], "Value 1": [1, 2], "Value 2": [None] * 2})
+    assert [t.get_text() for t in drawn_axes(monkeypatch, "Bar", one_word,
+                                             x_label_split="Split at the first space").get_xticklabels()] == ["Mon", "Tue"]
+
+
+@pytest.mark.parametrize("orient", ["Vertical", "Horizontal"])
+def test_hiding_the_value_axis(monkeypatch, orient):
+    ax = drawn_axes(monkeypatch, "Bar", HOURS, bar_orient=orient, y_show=False)
+    value, side, other = (ax.xaxis, "bottom", ax.yaxis) if orient == "Horizontal" else (ax.yaxis, "left", ax.xaxis)
+    assert not any(t.label1.get_visible() for t in value.get_major_ticks())
+    assert not ax.spines[side].get_visible()
+    assert any(t.label1.get_visible() for t in other.get_major_ticks())  # The category labels stay
+    shown = drawn_axes(monkeypatch, "Bar", HOURS, bar_orient=orient, y_show=True)
+    assert (shown.xaxis if orient == "Horizontal" else shown.yaxis).get_major_ticks()[0].label1.get_visible()
+
+
+def test_note_sits_in_its_own_row_above_the_plot(monkeypatch):
+    ax = drawn_axes(monkeypatch, "Bar", HOURS, note_text="AVG. LOW: 48°", note_sz=40)
+    [note] = [t for t in ax.figure.texts if t.get_text() == "AVG. LOW: 48°"]
+    renderer = FigureCanvasAgg(ax.figure).get_renderer()  # (the figure is closed once drawn)
+    assert note.get_window_extent(renderer).y0 > ax.get_window_extent(renderer).y1  # Clear of the plot and the bars
+    assert note.get_color() == "#022E67"
+    assert not drawn_axes(monkeypatch, "Bar", HOURS, note_text="   ").figure.texts
+
+
+@pytest.mark.parametrize("ct", dio.CHART_TYPES)
+def test_note_and_hidden_axis_work_on_every_chart(monkeypatch, ct):
+    png = draw(ct, dio.sample_data(dio.schema_key(ct)), note_text="NOTE", y_show=False)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"

@@ -15,12 +15,13 @@ A Streamlit app for building chart graphics for on-air weather segments, exporte
 - Horizontal bars for Bar charts and Year Ranking, suited to sorted top-N lists and named rows (cities, event types)
 - Import the data behind any IEM autoplot by pasting the autoplot's page link
 - Number formatting: decimal places, prefix/suffix units (e.g. `°`, `%`, `"`), thousands separators
-- Canvas size presets for on-air panels: **Partial screen** (1352 × 648) and **Full screen** (1744 × 648). The app opens at Full screen, with value labels sized like the on-air bar charts. Range bars shrink their own labels to fit between rows
+- Canvas size presets for on-air panels: **Partial screen** (1352 × 648), **Narrow partial** (1120 × 648) and **Full screen** (1744 × 648). The app opens at Full screen, with value labels sized like the on-air bar charts. Range bars shrink their own labels to fit between rows
 - Control over size, colors, gridlines, axis interval and label rotation
+- On-air style options for bars and lines: a **Look** shortcut (Chart tab; Clean hides the Y axis and gridlines and shows values on the chart, and each is still its own control), **Show Y axis labels** (Axes tab), **Two-line labels** ("2 AM" as 2 over AM), a **Note at top left** (Labels tab; its own row above the plot), and the navy strip under **All labels**, **None** or **Only chosen labels** (Axes tab)
 - Optional fixed value-axis range (Y minimum and maximum, blank for automatic), e.g. 0 to 100 so percent bars compare from graphic to graphic
 - X axis labels fit themselves: long names wrap onto two lines, names that still don't fit shrink, and years or numbers are skipped evenly (highlighted bars always keep their label)
 - Colors follow the Weather Impact 2.0 palette (`palette.py`), chosen by clicking color chiclets:
-  - **Text and axes** (including data labels and call-outs): always WI Navy, for Max's white backgrounds. Vertical charts put their X axis labels in white on a WI Navy strip (can be turned off under Axes)
+  - **Text and axes** (including data labels and call-outs): always WI Navy, for Max's white backgrounds. Vertical charts put their X axis labels in white on a WI Navy strip (under Axes: all labels, none, or only the labels you choose on bar and line charts)
   - **Bars, lines and markers:** WI Navy, Highlight Blue, Breaking Red (for Weather Impact Alert states), Blue, Yellow, Green, Coral or Gray (no White, which would vanish on Max's white background)
   - **Bar gradients:** Navy, Highlight Blue and Red, for Bar charts, Year Ranking and Range Bars; the stronger color is at the bar's end
   - **Gridlines:** WI Navy or Gray (White would vanish on Max's white background)
