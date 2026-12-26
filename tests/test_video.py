@@ -220,3 +220,28 @@ def test_the_plot_stays_put_when_a_late_call_out_would_have_moved_it():
     early, end = frame(df, s, "Grow", 0.1), frame(df, s, "Grow", 1.0)
     axis = lambda img: int(np.argmax((img.sum(axis=2) < 200).sum(axis=0)))  # The column of the Y axis line
     assert abs(axis(early) - axis(end)) <= 2  # (without holding the plot area, the callout shifted it by tens of pixels)
+
+
+def test_climate_band_builds_bands_first_then_daily_temperatures_then_call_out():
+    assert video.styles_for("Record & Normal Band") == ["Build", "Wipe"]
+    df = dio.sample_data(dio.schema_key("Record & Normal Band"))
+    s = dict(SMALL, chart_type="Record & Normal Band", rb_high_color="#FF00FF", rb_low_color="#00FFFF", rb_callout=True,
+             rb_mark_records=True)
+    magenta = lambda img: int(((abs(img - np.array([255, 0, 255])).sum(axis=2)) < 40).sum())
+    band = lambda img: int(((abs(img - np.array([0xB4, 0xDA, 0xB3])).sum(axis=2)) < 12).sum())  # The normal range
+    early, mid, end = (frame(df, s, "Build", p) for p in (0.12, 0.5, 1.0))
+    assert band(early) > 0 and magenta(early) == 0  # The bands come first
+    right = lambda img: band(img[:, 400:])  # (the daily lines cover some of the band at the end, so compare the right side)
+    assert 0 < magenta(mid) < magenta(end) and right(early) < right(mid)  # The daily line draws on after the bands
+    assert ink(frame(df, s, "Build", 0.7), (60, 0, 400, 40)) <= ink(end, (60, 0, 400, 40))  # The call-out fades in last
+    still, _ = charts.render(df, s, "#022E67")
+    img = Image.open(io.BytesIO(still)).convert("RGBA")
+    white = Image.new("RGBA", img.size, "white"); white.alpha_composite(img)
+    assert abs(np.asarray(white.convert("RGB")).astype(int) - end).max() <= 6
+
+
+def test_climate_band_build_works_with_bars_and_the_simple_band_style():
+    df = dio.sample_data(dio.schema_key("Record & Normal Band"))
+    for kw in (dict(rb_style="Bars"), dict(rb_band_style="Simple"), dict(rb_show_record_bands=False, rb_record_lines=False)):
+        s = dict(SMALL, chart_type="Record & Normal Band", **kw)
+        assert ink(frame(df, s, "Build", 0.2)) < ink(frame(df, s, "Build", 1.0))

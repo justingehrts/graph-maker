@@ -766,6 +766,7 @@ def render_record_band(df, s, txt_col):
     xe = pd.concat([x - pd.Timedelta(hours=12), x.iloc[[-1]] + pd.Timedelta(hours=12)], ignore_index=True)
     ext = lambda v: pd.concat([v, v.iloc[[-1]]], ignore_index=True)
     step = "post"
+    context, actual, marks = [], [], []  # For the Build reveal: bands and record lines, then the daily temps, then the records
     band_alpha, normal_alpha = s['rb_band_alpha'], s['rb_normal_alpha']
     if s['rb_show_record_bands']:
         if s['rb_band_style'] == "Layered":
@@ -773,40 +774,48 @@ def render_record_band(df, s, txt_col):
             warm = rh.notna() & nh.notna()
             cool = rl.notna() & nl.notna()
             if warm.any():
-                ax.fill_between(xe, ext(nh), ext(rh), where=ext(warm), step=step, color=s['rb_rec_high_color'],
-                                alpha=band_alpha, linewidth=0, zorder=1.4)
+                context.append(ax.fill_between(xe, ext(nh), ext(rh), where=ext(warm), step=step, color=s['rb_rec_high_color'],
+                                               alpha=band_alpha, linewidth=0, zorder=1.4))
             if cool.any():
-                ax.fill_between(xe, ext(rl), ext(nl), where=ext(cool), step=step, color=s['rb_rec_low_color'],
-                                alpha=band_alpha, linewidth=0, zorder=1.4)
+                context.append(ax.fill_between(xe, ext(rl), ext(nl), where=ext(cool), step=step, color=s['rb_rec_low_color'],
+                                               alpha=band_alpha, linewidth=0, zorder=1.4))
         else:
             rec = rh.notna() & rl.notna()
             if rec.any():
-                ax.fill_between(xe, ext(rl), ext(rh), where=ext(rec), step=step, color=s['rb_record_color'],
-                                alpha=band_alpha, linewidth=0, zorder=1.5)
+                context.append(ax.fill_between(xe, ext(rl), ext(rh), where=ext(rec), step=step, color=s['rb_record_color'],
+                                               alpha=band_alpha, linewidth=0, zorder=1.5))
     if s['rb_record_lines']:
-        ax.step(xe, ext(rh), where=step, color=s['rb_rec_high_line'], linewidth=s['rb_record_line_w'], zorder=1.7)
-        ax.step(xe, ext(rl), where=step, color=s['rb_rec_low_line'], linewidth=s['rb_record_line_w'], zorder=1.7)
+        context += ax.step(xe, ext(rh), where=step, color=s['rb_rec_high_line'], linewidth=s['rb_record_line_w'], zorder=1.7)
+        context += ax.step(xe, ext(rl), where=step, color=s['rb_rec_low_line'], linewidth=s['rb_record_line_w'], zorder=1.7)
     nrm = nl.notna() & nh.notna()
     if nrm.any():
-        ax.fill_between(xe, ext(nl), ext(nh), where=ext(nrm), step=step, color=s['rb_normal_color'], alpha=normal_alpha,
-                        linewidth=0, zorder=1.6)
+        context.append(ax.fill_between(xe, ext(nl), ext(nh), where=ext(nrm), step=step, color=s['rb_normal_color'],
+                                       alpha=normal_alpha, linewidth=0, zorder=1.6))
     if s['rb_style'] == "Bars":
         ok = d[["Actual Low", "Actual High"]].notna().all(axis=1)
-        ax.bar(x[ok], (d["Actual High"] - d["Actual Low"])[ok], bottom=d["Actual Low"][ok], width=0.8,
-               color=s['rb_bar_color'], zorder=3)
+        actual += ax.bar(x[ok], (d["Actual High"] - d["Actual Low"])[ok], bottom=d["Actual Low"][ok], width=0.8,
+                         color=s['rb_bar_color'], zorder=3).patches
     else:
-        ax.plot(x, d["Actual High"], color=s['rb_high_color'], linewidth=lw, zorder=3)
-        ax.plot(x, d["Actual Low"], color=s['rb_low_color'], linewidth=lw, zorder=3)
+        actual += ax.plot(x, d["Actual High"], color=s['rb_high_color'], linewidth=lw, zorder=3)
+        actual += ax.plot(x, d["Actual Low"], color=s['rb_low_color'], linewidth=lw, zorder=3)
     highs, lows = record_counts(d)
     if s['rb_mark_records']:
         star = s['rb_mark_shape'] == "Star"
         size = max(40, (s['marker_size'] * (1.6 if star else 1.0)) ** 2)
         for mask, col in ((highs, "Actual High"), (lows, "Actual Low")):
-            ax.scatter(x[mask], d.loc[mask, col], marker="*" if star else "o", s=size, color=s['rb_mark_color'],
-                       edgecolors=txt_col if star else "#022E67", linewidths=1.5, zorder=5)
+            marks.append(ax.scatter(x[mask], d.loc[mask, col], marker="*" if star else "o", s=size, color=s['rb_mark_color'],
+                                    edgecolors=txt_col if star else "#022E67", linewidths=1.5, zorder=5))
+    anim = s.get('_anim')
+    build = bool(anim and anim['style'] == "Build")
+    late = motion.ease_out(motion.local(anim['p'], 0.85, 0.15)) if build else 1.0
     if s['rb_callout']:
         ax.text(0.01, 0.98, record_text(int(highs.sum()), int(lows.sum()), *tied_counts(d, highs, lows)), transform=ax.transAxes, ha="left",
-                va="top", zorder=6, **_label_kw(s, txt_col))
+                va="top", zorder=6, **(dict(alpha=late) if build else {}), **_label_kw(s, txt_col))
+    if build:  # The bands and record lines wipe in first; the daily temperatures draw on after, bringing the records
+        for group, frac in ((context, motion.ease_out(motion.local(anim['p'], 0.0, 0.5))),
+                            (actual + marks, motion.ease_in_out(motion.local(anim['p'], 0.3, 0.55)))):
+            clip = Rectangle((0, 0), frac, 1, transform=ax.transAxes)
+            for art in group: art.set_clip_path(clip); art.set_clip_on(True)
     values = d[["Actual High", "Actual Low", "Normal High", "Normal Low", "Record High", "Record Low"]].stack().tolist()
     lo, hi = (min(values), max(values)) if values else (0.0, 100.0)
     pad = (hi - lo or 10) * 0.05

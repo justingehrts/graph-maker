@@ -12,8 +12,8 @@ FPS = 30000 / 1001
 FPS_ARG = "30000/1001"
 STYLES = {"Bar": ["Grow (staggered)", "Grow (together)", "Wipe"], "Line": ["Draw on", "Wipe"],
           "Running Total vs Normal": ["Draw on", "Wipe"], "Range Bars": ["Grow", "Wipe"],
-          "Year Ranking": ["Grow", "Wipe"]}
-ALL_STYLES = ["Grow (staggered)", "Grow (together)", "Draw on", "Grow", "Wipe"]
+          "Year Ranking": ["Grow", "Wipe"], "Record & Normal Band": ["Build", "Wipe"]}
+ALL_STYLES = ["Grow (staggered)", "Grow (together)", "Draw on", "Grow", "Build", "Wipe"]
 
 
 def styles_for(chart_type):
