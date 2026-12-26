@@ -1,4 +1,5 @@
 """Rendering checks for the horizontal and floating-bar options (every combination draws without errors)."""
+import io
 import math
 import re
 from pathlib import Path
@@ -6,6 +7,7 @@ from pathlib import Path
 import matplotlib.colors
 from matplotlib.transforms import Bbox
 import pandas as pd
+from PIL import Image
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 import pytest
 
@@ -13,7 +15,7 @@ import charts
 import data_io as dio
 
 APP = Path(__file__).parent.parent / "app.py"
-ns = {}
+ns = {"charts": charts}  # (state_defaults uses charts.LEGEND_IDS)
 exec(re.search(r"state_defaults = \{.*?\n\}", APP.read_text(), re.S).group(0), ns)
 BASE = dict(ns["state_defaults"], width=640, height=360)
 
@@ -582,3 +584,60 @@ def test_note_sits_in_its_own_row_above_the_plot(monkeypatch):
 def test_note_and_hidden_axis_work_on_every_chart(monkeypatch, ct):
     png = draw(ct, dio.sample_data(dio.schema_key(ct)), note_text="NOTE", y_show=False)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def legend_of(ct, **kw):
+    df = dio.sample_data(dio.schema_key(ct))
+    if ct == "Range Bars":  # The sample has no Normal or year dots, which is what a key is for
+        df = df.assign(Normal=df["Start"], **{"Dot 1": df["Start"], "Dot 2": df["End"]})
+    return df, dict(dict(BASE, width=1744), chart_type=ct, rg_dot_years="2025, 2024", **kw)
+
+
+@pytest.mark.parametrize("ct", ["Record & Normal Band", "Running Total vs Normal", "Range Bars"])
+def test_presets_have_a_legend_png(ct):
+    df, s = legend_of(ct, value_kind="Date" if ct == "Range Bars" else "Number")
+    labels = [i["label"] for i in charts.legend_items(df, s)]
+    assert len(labels) >= 2 and len(set(labels)) == len(labels)
+    png = charts.render_legend(df, s, "#022E67")
+    img = Image.open(io.BytesIO(png))
+    assert img.mode == "RGBA" and img.getchannel("A").getextrema()[0] == 0  # Transparent around the entries
+    assert img.height < 160 and img.width > 300  # One or two rows (the climate band has the most entries), as wide as its content
+
+
+def test_legend_wording_can_be_changed_and_blank_means_default():
+    df, s = legend_of("Running Total vs Normal", leg_rt_norm="Average", leg_rt_obs="   ")
+    by_id = {i["id"]: i for i in charts.legend_items(df, s)}
+    assert by_id["rt_norm"]["label"] == "Average" and by_id["rt_norm"]["default"] == "Normal"
+    assert by_id["rt_obs"]["label"] == "This year"
+
+
+def test_legend_entries_follow_the_chart_settings():
+    df, s = legend_of("Record & Normal Band", rb_show_record_bands=False, rb_record_lines=False, rb_mark_records=False,
+                      rb_style="Lines")
+    assert [i["id"] for i in charts.legend_items(df, s)] == ["rb_normal_band", "rb_high", "rb_low"]
+    _, s = legend_of("Record & Normal Band", rb_band_style="Simple", rb_style="Bars")
+    ids = [i["id"] for i in charts.legend_items(df, s)]
+    assert "rb_record_band" in ids and "rb_bars" in ids and "rb_rec_high_band" not in ids
+
+
+def test_legend_for_two_series_and_none_for_one():
+    df = pd.DataFrame({"Label": ["Mon", "Tue"], "Value 1": [1, 2], "Value 2": [2, 1]})
+    s = dict(BASE, chart_type="Bar", show_v2=True)
+    assert [i["label"] for i in charts.legend_items(df, s)] == ["Series 1", "Series 2"]
+    assert charts.legend_items(df, dict(s, show_v2=False)) == [] and charts.render_legend(df, dict(s, show_v2=False), "#022E67") is None
+
+
+def test_long_legends_wrap_onto_more_rows():
+    df, s = legend_of("Record & Normal Band", width=900)
+    wide = Image.open(io.BytesIO(charts.render_legend(df, dict(s, width=3000), "#022E67")))
+    wrapped = Image.open(io.BytesIO(charts.render_legend(df, s, "#022E67")))
+    assert wrapped.width <= 900 and wrapped.height > wide.height * 1.5 and wide.width > 900
+    tiny = Image.open(io.BytesIO(charts.render_legend(df, dict(s, width=100), "#022E67")))
+    assert tiny.height > wrapped.height  # Never narrower than its widest entry, one entry per row at worst
+
+
+def test_legend_uses_gradient_and_translucent_swatches():
+    df, s = legend_of("Range Bars", value_kind="Date", rg_color=BLUE_GRAD)
+    assert charts.render_legend(df, s, "#022E67")[:4] == b"\x89PNG"
+    df, s = legend_of("Record & Normal Band", rb_band_alpha=0.3, rb_normal_alpha=0.3)
+    assert {i["alpha"] for i in charts.legend_items(df, s) if i["kind"] == "band"} == {0.3}

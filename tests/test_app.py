@@ -588,19 +588,29 @@ def test_range_bars_each_year_dot_colors(monkeypatch):
     assert at.session_state.rg_dot_c5 == RELATED_COLORS["Green (light)"] and problems(at) == []
 
 
-def test_range_bars_key_is_on_screen_not_in_the_png(monkeypatch):
+def test_range_bars_legend_is_its_own_png_with_editable_wording(monkeypatch):
     columbus = pd.DataFrame({"id": ["CMHthr"], "name": ["Columbus Area"], "county": [""], "begin": [1878],
                              "label": ["Columbus Area (CMHthr) · since 1878"]})
     monkeypatch.setattr(acis, "fetch_stations", lambda state: columbus)
     at = new(chart_type="Range Bars", rg_source="Monthly totals")
     widget(at, "button", "Build from station data").click().run()
-    key = lambda: next((m.value for m in at.markdown if "(not in the PNG)" in m.value), "")
-    years = [y.strip() for y in at.session_state.rg_dot_years.split(",")]
-    assert "Normal" in key() and "Recent years: " + ", ".join(years) in key()  # One color: a single entry
+    shown = lambda: any("alt='Legend'" in m.value for m in at.markdown)
+    assert shown() and any("not part of the chart" in c.value for c in at.caption)
+    names = [w.label for w in at.text_input]
+    assert "Normal" in names and "Range (least to most)" in names
+    next(w for w in at.text_input if w.label == "Normal").set_value("Average").run()
+    assert at.session_state.leg_rg_normal == "Average" and shown() and problems(at) == []
+    widget(at, "slider", "Legend text size").set_value(40).run()
+    assert at.session_state.legend_sz == 40 and problems(at) == []
     widget(at, "radio", "Dot colors").set_value("Each year").run()
-    assert all(f">{y}</span>" in key() for y in years) and key().count("border-radius:50%") == 5
+    assert len([w for w in at.text_input if w.label.isdigit()]) == 5  # One wording box per year dot
     widget(at, "checkbox", "Normal tick").set_value(False).run()
-    assert "Normal<" not in key() and problems(at) == []
+    assert "Normal" not in [w.label for w in at.text_input] and problems(at) == []
+
+
+def test_charts_without_a_key_have_no_legend():
+    at = new()
+    assert not any("alt='Legend'" in m.value for m in at.markdown) and not [s for s in at.slider if s.label == "Legend text size"]
 
 
 def test_gallery_first_then_editor():

@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import base64
 import io
 import json
 import re
@@ -26,6 +27,7 @@ state_defaults = {
     'line_width': 8, 'marker_size': 15, 'marker_symbol': 'Circle',
     'x_rot': 0, 'x_label_every': "Auto", 'x_label_strip': "All labels", 'strip_idxs': [], 'x_label_split': "Off",
     'y_show': True, 'note_text': "", 'note_sz': 26,
+    'legend_sz': 28, **{f"leg_{i}": "" for i in charts.LEGEND_IDS},  # The legend's text size and any wording typed over the defaults
     'value_kind': "Number",  # "Date": values are days of the year (e.g. last 80° day by year), shown as "Oct 18"
     'num_decimals': "Auto", 'num_prefix': "", 'num_suffix': "", 'num_thousands': False, 'axis_units': False,
     'grid_show': True, 'grid_color': '#022E67', 'grid_alpha': 0.6, 'grid_width': 0.8, 'grid_style': "Solid",
@@ -136,14 +138,15 @@ RANGES = {
     'value_sz': (5, 80), 'line_width': (1, 25), 'marker_size': (1, 50), 'x_rot': (-90, 90),
     'bar_gap': (0.0, 0.9), 'y_step': (0.01, 1e9), 'grid_alpha': (0.0, 1.0), 'grid_width': (0.5, 8.0),
     'rt_fill_alpha': (0.0, 1.0), 'rt_env_alpha': (0.0, 1.0), 'rb_band_alpha': (0.0, 1.0), 'rb_normal_alpha': (0.0, 1.0), 'rb_record_line_w': (0.5, 8.0), 'yr_top_n': (0, 500),
-    'rg_last_n': (0, 500), 'rg_track_alpha': (0.1, 1.0), 'rg_ndots': (0, 5), 'note_sz': (10, 100),
+    'rg_last_n': (0, 500), 'rg_track_alpha': (0.1, 1.0), 'rg_ndots': (0, 5), 'note_sz': (10, 100), 'legend_sz': (10, 100),
 }
 COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'grid_color', 'rt_obs_color', 'rt_norm_color',
               'rt_env_color', 'rt_high_color', 'rt_low_color', 'rt_surplus_color', 'rt_deficit_color',
               'rb_bar_color', 'rb_high_color', 'rb_low_color', 'rb_normal_color', 'rb_rec_high_color',
               'rb_rec_low_color', 'rb_record_color', 'rb_rec_high_line', 'rb_rec_low_line', 'rb_mark_color',
               'yr_color', 'yr_hl_color', 'yr_avg_color', 'yr_trend_color', 'rg_color', 'rg_hl_color', 'rg_avg_color', 'rg_track_color', 'rg_normal_color', 'rg_dot_color', *DOT_COLOR_KEYS]
-TEXT_KEYS = {'num_prefix': 8, 'num_suffix': 8, 'yr_word': 20, 'yr_highlight': 12, 'rg_highlight': 40, 'rg_dot_years': 60, 'note_text': 60}  # Free-text settings and their max length
+TEXT_KEYS = {'num_prefix': 8, 'num_suffix': 8, 'yr_word': 20, 'yr_highlight': 12, 'rg_highlight': 40, 'rg_dot_years': 60, 'note_text': 60,
+             **{f"leg_{i}": 40 for i in charts.LEGEND_IDS}}  # Free-text settings and their max length
 
 def sanitize_setting(key, val):
     """Return a value safe to put into the widget for `key`, or None if it can't be used."""
@@ -205,6 +208,10 @@ def load_autoplot(csv_url):
 @st.cache_data(max_entries=20, show_spinner=False)
 def render_chart(df, s, txt_col):
     return charts.render(df, s, txt_col)
+
+@st.cache_data(max_entries=20, show_spinner=False)
+def render_legend(df, s, txt_col):
+    return charts.render_legend(df, s, txt_col)
 
 # --- 3. CALLBACKS ---
 def set_preset_color(target_key, color_hex):
@@ -1120,6 +1127,14 @@ with right:
                                "covers the data. Leave blank for none.")
             if st.session_state.note_text.strip():
                 st.slider("Note size", *RANGES['note_sz'], key='note_sz')
+            legend_now = charts.legend_items(df_clean, {k: st.session_state[k] for k in state_defaults})
+            if legend_now:
+                st.divider()
+                st.markdown("Legend")
+                st.slider("Legend text size", *RANGES['legend_sz'], key='legend_sz')
+                for it in legend_now:
+                    st.text_input(it['default'], key=f"leg_{it['id']}", max_chars=40, placeholder=it['default'],
+                                  help="Type new wording for this entry, or leave blank for the default.")
 
         with tabs[3]:
             st.checkbox("Show Y axis labels", key='y_show',
@@ -1213,31 +1228,15 @@ with preview_box:
         st.caption(f"⚠️ Y Interval {settings['y_step']:g} is too small for this data range; using {y_step_used:.3g} instead.")
     st.image(png_bytes, width="stretch")
 
-    def chart_key_html(df, s):
-        """A color key for Range Bars with a Normal tick or dots, shown under the preview (it isn't part of the PNG)."""
-        if s['chart_type'] != "Range Bars": return ""
-        def swatch(color, shape="dot"):
-            ends = color.split("-")
-            fill = f"linear-gradient({ends[0]}, {ends[1]})" if len(ends) == 2 else color
-            size = {"dot": "width:14px;height:14px;border-radius:50%;border:2px solid #022E67",
-                    "bar": "width:26px;height:12px;border-radius:2px", "tick": "width:5px;height:18px"}[shape]
-            return f"<span style='display:inline-block;vertical-align:middle;margin-right:6px;background:{fill};{size}'></span>"
-        items = [(swatch(s['rg_color'], "bar"), "Range (least to most)")]
-        if "Normal" in df and df["Normal"].notna().any() and s['rg_normal']:
-            items.append((swatch(s['rg_normal_color'], "tick"), "Normal"))
-        dots = [n for n in range(1, 6) if f"Dot {n}" in df and df[f"Dot {n}"].notna().any()]
-        years = [y.strip() for y in s['rg_dot_years'].split(",")]
-        names = [years[n - 1] if n - 1 < len(years) and years[n - 1] else f"Dot {n}" for n in dots]
-        if dots and s['rg_dot_mode'] == "Each year":
-            items += [(swatch(s[f"rg_dot_c{n}"]), name) for n, name in zip(dots, names)]
-        elif dots:
-            items.append((swatch(s['rg_dot_color']), "Recent years: " + ", ".join(names)))
-        if len(items) < 2: return ""
-        row = "".join(f"<span style='margin-right:22px;white-space:nowrap'>{sw}{txt}</span>" for sw, txt in items)
-        return f"<div style='font-size:15px;color:#022E67;padding:4px 0 8px'><b>Key</b> (not in the PNG): {row}</div>"
-
-    key_html = chart_key_html(df_clean, settings)
-    if key_html: st.markdown(key_html, unsafe_allow_html=True)
+    legend_png = render_legend(df_clean, settings, txt_col)
+    if legend_png:  # The legend is its own PNG: shown here at the chart's scale, downloaded separately
+        legend_pct = min(100.0, int.from_bytes(legend_png[16:20], "big") / settings['width'] * 100)
+        st.markdown(f"<div style='background:#fff;border-radius:10px;padding:12px 20px;margin-top:6px'>"
+                    f"<img alt='Legend' src='data:image/png;base64,{base64.b64encode(legend_png).decode()}' "
+                    f"style='width:{legend_pct:.2f}%'></div>", unsafe_allow_html=True)
+        st.caption("Legend: its own transparent PNG, not part of the chart. Edit its wording in the Labels tab.")
+        st.download_button("Download legend PNG", data=legend_png, file_name=f"legend_{datetime.now().strftime('%H%M%S')}.png",
+                           mime="image/png")
 
 # Download and Save in the top bar (filled now that the chart is drawn)
 with top_png:

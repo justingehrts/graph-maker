@@ -28,6 +28,7 @@ A Streamlit app for building chart graphics for on-air weather segments, exporte
   - **Shaded bands** (record and normal ranges, above/below-normal fills) keep their own color pickers for now
   - Older project files with other colors load with each one changed to the closest palette color
 - No titles or legends: those are added in Max
+- **Legend** for the daily climate band, range bars, running total, year ranking and two-series bars and lines: shown under the preview at the chart's scale and downloaded as its own transparent PNG (**Download legend PNG**). It is sized to its content, wraps onto more rows when it is wider than the canvas, and each entry's wording can be changed in the Labels tab
 - Download the chart as a transparent PNG (the **Download PNG** button in the top bar)
 - Save and reload your data and settings as a project (JSON) file (**Save project** in the top bar; open one from the gallery)
 

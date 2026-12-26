@@ -17,6 +17,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import FixedLocator, MaxNLocator
 
@@ -1063,3 +1064,143 @@ def summary(df, s):
                 else f"{format_number(row['Start'], s)} – (no end yet)")
         return f"{hl}: {span}" + (f" · {avg}" if avg else "")
     return None
+
+
+# --- Legend (a separate PNG, for charts that need a key) ---
+
+LEGEND_IDS = ["rg_range", "rg_normal", "rg_dots", *[f"rg_dot{n}" for n in range(1, 6)],
+              "rb_rec_high_band", "rb_rec_low_band", "rb_record_band", "rb_normal_band", "rb_rec_high_line",
+              "rb_rec_low_line", "rb_high", "rb_low", "rb_bars", "rb_mark",
+              "rt_obs", "rt_norm", "rt_env", "rt_high", "rt_low", "rt_surplus", "rt_deficit",
+              "ser1", "ser2", "yr_bars", "yr_hl", "yr_avg", "yr_trend"]  # Each can have its own wording (setting leg_<id>)
+
+
+def legend_items(df, s):
+    """What the legend shows for this chart: dicts of id, kind (bar, band, line, dash, dot, star, tick), color,
+    alpha, default wording and the wording used (the leg_<id> setting, if typed). Empty when there is nothing to
+    tell apart: a key for a single thing isn't worth a graphic."""
+    ct, items = s['chart_type'], []
+
+    def add(id_, kind, color, label, alpha=1.0):
+        typed = str(s.get(f"leg_{id_}") or "").strip()
+        items.append(dict(id=id_, kind=kind, color=color, alpha=alpha, default=label, label=typed or label))
+
+    if ct == "Range Bars":
+        add("rg_range", "bar", s['rg_color'], "Range (least to most)")
+        if "Normal" in df and df["Normal"].notna().any() and s['rg_normal']:
+            add("rg_normal", "tick", s['rg_normal_color'], "Normal")
+        dots = [n for n in range(1, 6) if f"Dot {n}" in df and df[f"Dot {n}"].notna().any()]
+        years = [y.strip() for y in str(s['rg_dot_years']).split(",")]
+        names = [years[n - 1] if n - 1 < len(years) and years[n - 1] else f"Dot {n}" for n in dots]
+        if dots and s['rg_dot_mode'] == "Each year":
+            for n, name in zip(dots, names):
+                add(f"rg_dot{n}", "dot", s[f"rg_dot_c{n}"], name)
+        elif dots:
+            add("rg_dots", "dot", s['rg_dot_color'], "Recent years: " + ", ".join(names))
+    elif ct == "Record & Normal Band":
+        d = df.dropna(subset=["Date"])
+        has = lambda *cols: all(c in d and d[c].notna().any() for c in cols)
+        if s['rb_show_record_bands']:
+            if s['rb_band_style'] == "Layered":
+                if has("Record High", "Normal High"):
+                    add("rb_rec_high_band", "band", s['rb_rec_high_color'], "Record high range", s['rb_band_alpha'])
+                if has("Record Low", "Normal Low"):
+                    add("rb_rec_low_band", "band", s['rb_rec_low_color'], "Record low range", s['rb_band_alpha'])
+            elif has("Record High", "Record Low"):
+                add("rb_record_band", "band", s['rb_record_color'], "Record range", s['rb_band_alpha'])
+        if has("Normal High", "Normal Low"):
+            add("rb_normal_band", "band", s['rb_normal_color'], "Normal range", s['rb_normal_alpha'])
+        if s['rb_record_lines']:
+            add("rb_rec_high_line", "line", s['rb_rec_high_line'], "Record high")
+            add("rb_rec_low_line", "line", s['rb_rec_low_line'], "Record low")
+        if s['rb_style'] == "Bars":
+            add("rb_bars", "bar", s['rb_bar_color'], "Daily low to high")
+        else:
+            add("rb_high", "line", s['rb_high_color'], "High")
+            add("rb_low", "line", s['rb_low_color'], "Low")
+        if s['rb_mark_records'] and has("Actual High", "Actual Low"):
+            highs, lows = record_counts(d.sort_values("Date").reset_index(drop=True))
+            if highs.any() or lows.any():
+                add("rb_mark", "star" if s['rb_mark_shape'] == "Star" else "dot", s['rb_mark_color'], "New record")
+    elif ct == "Running Total vs Normal":
+        d = df.dropna(subset=["Date"])
+        add("rt_obs", "line", s['rt_obs_color'], "This year")
+        add("rt_norm", "dash", s['rt_norm_color'], "Normal")
+        if s['rt_show_envelope'] and "Range Max" in d and "Range Min" in d and d["Range Max"].notna().any():
+            add("rt_env", "band", s['rt_env_color'], "Range of all years", s['rt_env_alpha'])
+        if s['rt_show_extremes']:
+            if "Highest Year" in d and d["Highest Year"].notna().any():
+                add("rt_high", "line", s['rt_high_color'], "Highest year")
+            if "Lowest Year" in d and d["Lowest Year"].notna().any():
+                add("rt_low", "line", s['rt_low_color'], "Lowest year")
+        if s['rt_show_fill']:
+            add("rt_surplus", "band", s['rt_surplus_color'], "Above normal", s['rt_fill_alpha'])
+            add("rt_deficit", "band", s['rt_deficit_color'], "Below normal", s['rt_fill_alpha'])
+    elif ct in ("Bar", "Line") and s['show_v2']:
+        kind = "bar" if ct == "Bar" else "line"
+        add("ser1", kind, s['last_c1'], "Series 1")
+        add("ser2", kind, s['last_c2'], "Series 2")
+    elif ct == "Year Ranking":
+        add("yr_bars", {"Bars": "bar", "Dots": "dot", "Line": "line"}[s['yr_style']], s['yr_color'], "Other years")
+        add("yr_hl", {"Bars": "bar", "Dots": "dot", "Line": "line"}[s['yr_style']], s['yr_hl_color'], "Highlighted year")
+        if s['yr_avg_line']: add("yr_avg", "line", s['yr_avg_color'], "Average")
+        if s['yr_trend']: add("yr_trend", "line", s['yr_trend_color'], "Trend")
+    return items if len(items) >= 2 else []
+
+
+def render_legend(df, s, txt_col):
+    """The legend as a transparent PNG sized to its content (None when there's nothing to show). Entries run left
+    to right and wrap onto more rows when they would be wider than the canvas."""
+    items = legend_items(df, s)
+    if not items:
+        return None
+    if txt_col not in TEXT_COLORS.values():
+        txt_col = PALETTE["WI Navy"]
+    size = s.get('legend_sz', 28)
+    fp = _font('label').copy()
+    fp.set_size(size)
+    dpi = 100
+    px = size * dpi / 72  # One "em" in pixels
+    sw_w, sw_h, text_gap, entry_gap, row_h, pad = px * 1.5, px * 0.8, px * 0.45, px * 1.4, px * 1.9, 4
+    fig = plt.figure(figsize=(1, 1), dpi=dpi)
+    renderer = FigureCanvasAgg(fig).get_renderer()
+    widths = [sw_w + text_gap + renderer.get_text_width_height_descent(it['label'], fp, False)[0] for it in items]
+    limit = max(s['width'], max(widths) + 2 * pad)
+    rows, x = [[]], pad
+    for it, w in zip(items, widths):
+        if rows[-1] and x + w > limit - pad:
+            rows.append([]); x = pad
+        rows[-1].append((it, x, w)); x += w + entry_gap
+    total_w = max(r[-1][1] + r[-1][2] for r in rows) + pad
+    total_h = row_h * len(rows)
+    fig.set_size_inches(total_w / dpi, total_h / dpi)
+    fig.patch.set_alpha(0)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, total_w); ax.set_ylim(total_h, 0); ax.axis("off")
+    for r, row in enumerate(rows):
+        cy = row_h * (r + 0.5)
+        for it, x0, _ in row:
+            color, kind = it['color'], it['kind']
+            x1 = x0 + sw_w
+            if kind in ("bar", "band"):
+                stops = gradient_stops(color)
+                if stops:  # Gradient bars: the end color to the base color across the swatch
+                    cmap = LinearSegmentedColormap.from_list("g", list(stops))
+                    ax.imshow([[0, 1]], cmap=cmap, extent=(x0, x1, cy + sw_h / 2, cy - sw_h / 2), aspect="auto",
+                              zorder=2)
+                else:
+                    ax.add_patch(Rectangle((x0, cy - sw_h / 2), sw_w, sw_h, color=color, alpha=it['alpha'], linewidth=0))
+            elif kind in ("line", "dash"):
+                ax.plot([x0, x1], [cy, cy], color=solid(color), linewidth=px * 0.16, solid_capstyle="butt",
+                        linestyle=(0, (2.2, 1.2)) if kind == "dash" else "-")
+            elif kind == "tick":
+                ax.add_patch(Rectangle((x0 + sw_w / 2 - 3, cy - px * 0.45), 6, px * 0.9, color=solid(color), linewidth=0))
+            else:  # A dot or star, as drawn on the chart: outlined in WI Navy
+                ax.plot([x0 + sw_w / 2], [cy], marker="*" if kind == "star" else "o", markersize=px * (0.55 if kind == "star" else 0.42),
+                        markerfacecolor=solid(color), markeredgecolor=PALETTE["WI Navy"], markeredgewidth=2, linestyle="none")
+            t = ax.text(x1 + text_gap, cy, it['label'], color=txt_col, fontproperties=fp, va="center_baseline", ha="left")
+            t.set_path_effects([pe.withStroke(linewidth=AXIS_BOLD * size, foreground=txt_col)])
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", transparent=True, dpi=dpi)
+    plt.close(fig)
+    return buf.getvalue()
