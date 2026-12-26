@@ -18,7 +18,8 @@ SMALL = dict(BASE, width=640, height=360)
 
 
 def frame(df, s, style, p, alpha=1.0, **kw):
-    raw, _ = charts.render(df, video.frame_settings(s, style, p, alpha, **kw), "#022E67")
+    pos = video.final_position(df, s, "#022E67", style, kw.get("counter", True), kw.get("snap", False))
+    raw, _ = charts.render(df, video.frame_settings(s, style, p, alpha, pos=pos, **kw), "#022E67")
     return np.asarray(Image.frombytes("RGBA", (s['width'], s['height']), raw).convert("RGB")).astype(int)
 
 
@@ -178,6 +179,44 @@ def test_range_bars_last_frame_is_the_still_and_rows_land_in_order():
     white = Image.new("RGBA", img.size, "white"); white.alpha_composite(img)
     last = frame(df, s, "Grow", 1.0)
     assert abs(np.asarray(white.convert("RGB")).astype(int) - last).max() <= 6
-    mid = frame(df, s, "Grow", 0.3)
-    rows = [ink(mid, (60, y, 640, y + 40)) for y in range(10, 250, 40)]
-    assert rows[0] >= rows[-2]  # The first rows are further along than the later ones
+    mid = frame(df, s, "Grow", 0.12)
+    bar = lambda img, y: int(((abs(img[y:y + 40, 60:640] - np.array([2, 46, 103])).sum(axis=2)) < 30).sum())  # Navy bar pixels
+    rows = [bar(mid, y) for y in range(10, 250, 40)]
+    assert rows[0] > rows[2] > rows[3]  # The first rows are further along than the later ones, which haven't started
+
+
+def ranking(**kw):
+    df = dio.sample_data(dio.schema_key("Year Ranking"))
+    return df, dict(SMALL, chart_type="Year Ranking", show_values=True, yr_callout=True, yr_avg_line=True, **kw)
+
+
+@pytest.mark.parametrize("style", ["Bars", "Dots", "Line"])
+def test_year_ranking_grows_in_every_style_and_ends_on_the_still(style):
+    assert video.styles_for("Year Ranking") == ["Grow", "Wipe"]
+    df, s = ranking(yr_style=style, yr_order="By year")
+    area = (60, 0, 640, 320)
+    early, mid, end = (frame(df, s, "Grow", p) for p in (0.1, 0.45, 1.0))
+    assert ink(early, area) < ink(mid, area) < ink(end, area)
+    still, _ = charts.render(df, s, "#022E67")
+    img = Image.open(io.BytesIO(still)).convert("RGBA")
+    white = Image.new("RGBA", img.size, "white"); white.alpha_composite(img)
+    assert abs(np.asarray(white.convert("RGB")).astype(int) - end).max() <= 6
+
+
+def test_year_ranking_highlight_lands_last_and_the_average_comes_in_late():
+    df, s = ranking(yr_style="Bars", yr_order="By year", yr_highlight="2025")
+    mid, late_ = frame(df, s, "Grow", 0.55), frame(df, s, "Grow", 0.8)
+    hl = np.array([89, 200, 255])  # Highlight Blue is only drawn once its bar has started
+    count = lambda img: int(((abs(img - np.array([89, 200, 255])).sum(axis=2)) < 12).sum())
+    assert count(frame(df, s, "Grow", 0.1)) == 0 and count(frame(df, s, "Grow", 1.0)) > 0
+    avg_row = lambda img: ink(img, (60, 0, 640, 320))
+    assert avg_row(late_) > avg_row(mid)
+    early_avg = frame(df, s, "Grow", 0.3)
+    assert ink(early_avg) < ink(frame(df, s, "Grow", 0.95))
+
+
+def test_the_plot_stays_put_when_a_late_call_out_would_have_moved_it():
+    df, s = ranking(yr_style="Bars", yr_order="By year", yr_highlight="2025")
+    early, end = frame(df, s, "Grow", 0.1), frame(df, s, "Grow", 1.0)
+    axis = lambda img: int(np.argmax((img.sum(axis=2) < 200).sum(axis=0)))  # The column of the Y axis line
+    assert abs(axis(early) - axis(end)) <= 2  # (without holding the plot area, the callout shifted it by tens of pixels)

@@ -282,7 +282,9 @@ def _finish(fig, ax, s, txt_col, y_lo, y_hi, zero_line=True, horizontal=False, f
         note_px = txt.get_window_extent(fig.canvas.get_renderer()).height
         note_top = 1 - (note_px * 1.5 + 10) / fig_px
         txt.set_position((0, 1 - 10 / fig_px))
-    layout = lambda: fig.tight_layout(rect=(0, 0, 1, note_top))
+    def layout():
+        fig.tight_layout(rect=(0, 0, 1, note_top))
+        if s.get('_pos'): ax.set_position(s['_pos'])  # A video holds the finished chart's plot area in every frame
     value_side = 'bottom' if horizontal else 'left'
 
     def style_ticks():
@@ -336,6 +338,8 @@ def _finish(fig, ax, s, txt_col, y_lo, y_hi, zero_line=True, horizontal=False, f
         txt.set_position((ax.get_position().x0, txt.get_position()[1]))
     for tick in ax.get_xticklabels() + ax.get_yticklabels():  # Bold formatting on the axis text
         tick.set_path_effects([pe.withStroke(linewidth=AXIS_BOLD * tick.get_fontsize(), foreground=tick.get_color())])
+    if s.get('_pos_out') is not None:
+        s['_pos_out'].append(tuple(ax.get_position().bounds))
     anim = s.get('_anim')
     if anim and anim['style'] == "Wipe":  # Everything drawn on the plot is uncovered from left to right
         clip = Rectangle((0, 0), anim['p'], 1, transform=ax.transAxes)
@@ -865,59 +869,87 @@ def render_year_ranking(df, s, txt_col):
     # Vertical by-year charts put the years on a numeric axis; everything else uses one slot per row
     numeric_years = by_year and not horizontal
     x = d["_x"].tolist() if numeric_years else list(range(len(d)))
-    vals = d["Value"].tolist()
+    vals = full_vals = d["Value"].tolist()
     is_hl = (d["Year"] == hl).tolist()
     colors = [s['yr_hl_color'] if h else s['yr_color'] for h in is_hl]
+    # Grow reveal: bars rise (and dots with them) one after another, the highlighted year last; a line draws on. The
+    # average, trend and call-out come in at the end. The axis is always the finished chart's.
+    anim = s.get('_anim')
+    grow = bool(anim and anim['style'] == "Grow")
+    late = motion.ease_out(motion.local(anim['p'], 0.7, 0.3)) if grow else 1.0
+    fade = lambda a=late: dict(alpha=a) if grow else {}
+    reach = (len(vals) - 1) * motion.ease_in_out(anim['p']) if grow and s['yr_style'] == "Line" else None
+    digits = _precision(full_vals)
+    if grow and reach is None:
+        vals = _grown(vals, dict(style="Grow (staggered)", p=anim['p']),
+                      [i for i, h in enumerate(is_hl) if not h] + [i for i, h in enumerate(is_hl) if h])
+    started = [True] * len(vals) if not grow else (
+        [i <= reach for i in range(len(vals))] if reach is not None else [v != 0 or f == 0 for v, f in zip(vals, full_vals)])
     bars = None
     if s['yr_style'] == "Dots":
-        ax.scatter(*((vals, x) if horizontal else (x, vals)), color=[solid(c) for c in colors],
-                   s=s['marker_size'] ** 2, zorder=3)
+        keep = [i for i in range(len(vals)) if started[i]]
+        if keep:
+            pts = ([vals[i] for i in keep], [x[i] for i in keep]) if horizontal else ([x[i] for i in keep], [vals[i] for i in keep])
+            ax.scatter(*pts, color=[solid(colors[i]) for i in keep], s=s['marker_size'] ** 2, zorder=3)
     elif s['yr_style'] == "Line":
-        ax.plot(x, vals, color=solid(s['yr_color']), linewidth=max(1, s['line_width'] * 0.5), zorder=2.5)
-        ax.scatter(x, vals, color=[solid(c) for c in colors], s=s['marker_size'] ** 2, zorder=3)
+        if reach is None:
+            ax.plot(x, vals, color=solid(s['yr_color']), linewidth=max(1, s['line_width'] * 0.5), zorder=2.5)
+            ax.scatter(x, vals, color=[solid(c) for c in colors], s=s['marker_size'] ** 2, zorder=3)
+        else:
+            done = [i for i in range(len(vals)) if i <= reach]
+            xs, ys = [x[i] for i in done], [vals[i] for i in done]
+            if done and done[-1] < len(vals) - 1:
+                f_ = reach - done[-1]  # The line's tip, between two years
+                xs.append(x[done[-1]] + f_ * (x[done[-1] + 1] - x[done[-1]]))
+                ys.append(vals[done[-1]] + f_ * (vals[done[-1] + 1] - vals[done[-1]]))
+            ax.plot(xs, ys, color=solid(s['yr_color']), linewidth=max(1, s['line_width'] * 0.5), zorder=2.5)
+            ax.scatter([x[i] for i in done], [vals[i] for i in done], color=[solid(colors[i]) for i in done],
+                       s=s['marker_size'] ** 2, zorder=3)
     else:
         bars = _bar(ax, horizontal, x, vals, colors, 0.8 if by_year or len(d) > 40 else 0.7)
-    y_lo, y_hi = _axis_range(*y_limits(vals, _start_zero(s)), s)
+    y_lo, y_hi = _axis_range(*y_limits(full_vals, _start_zero(s)), s)
     label_kw = _label_kw(s, txt_col)
     if s['yr_avg_line'] and len(full):
         avg = full["Value"].mean()
-        (ax.axvline if horizontal else ax.axhline)(avg, color=s['yr_avg_color'], linewidth=max(1, s['line_width'] * 0.4), zorder=4)
-        if s['yr_avg_label']:
+        (ax.axvline if horizontal else ax.axhline)(avg, color=s['yr_avg_color'], linewidth=max(1, s['line_width'] * 0.4), zorder=4,
+                                                   **fade())
+        if s['yr_avg_label'] and late > 0:
             if horizontal:
                 ax.annotate(f"Avg: {format_number(avg, s)}", xy=(avg, 0), xycoords=("data", "axes fraction"),
-                            xytext=(6, 6), textcoords="offset points", ha="left", va="bottom", zorder=6, **label_kw)
+                            xytext=(6, 6), textcoords="offset points", ha="left", va="bottom", zorder=6, **label_kw, **fade())
             else:
                 ax.annotate(f"Avg: {format_number(avg, s)}", xy=(1, avg), xycoords=("axes fraction", "data"),
-                            xytext=(-6, 6), textcoords="offset points", ha="right", va="bottom", zorder=6, **label_kw)
-    if s['yr_trend'] and numeric_years and len(d) > 2:
+                            xytext=(-6, 6), textcoords="offset points", ha="right", va="bottom", zorder=6, **label_kw, **fade())
+    if s['yr_trend'] and numeric_years and len(d) > 2 and late > 0:
         slope, intercept = np.polyfit(d["_x"], d["Value"], 1)
         xs = np.array([d["_x"].min(), d["_x"].max()])
         ax.plot(xs, intercept + slope * xs, color=s['yr_trend_color'], linewidth=max(1, s['line_width'] * 0.4),
-                linestyle="--", zorder=4)
+                linestyle="--", zorder=4, **fade())
         rate = (f"{slope * 10:+.1f} days".replace("-", "\u2212") if _is_dates(s)
                 else format_number(slope * 10, s, signed=True))
         # Below the line, so it doesn't collide with the average label above
         ax.annotate(f"{rate} per decade", xy=(xs[-1], intercept + slope * xs[-1]),
-                    xytext=(-6, -10), textcoords="offset points", ha="right", va="top", zorder=6, **label_kw)
+                    xytext=(-6, -10), textcoords="offset points", ha="right", va="top", zorder=6, **label_kw, **fade())
     label_all = len(d) <= MAX_YEAR_LABELS
     if s['show_values']:
-        shown = [i for i, h in enumerate(is_hl) if label_all or h]
+        shown = [i for i, h in enumerate(is_hl) if (label_all or h) and started[i]]  # (not yet drawn: no label yet)
+        text = lambda i: format_number(round(vals[i], digits) if grow else vals[i], s)
         if bars is not None:
-            _bar_labels(ax, [bars.patches[i] for i in shown], [format_number(vals[i], s) for i in shown],
+            _bar_labels(ax, [bars.patches[i] for i in shown], [text(i) for i in shown],
                         [colors[i] for i in shown], s, txt_col, horizontal, y_hi - y_lo)
         else:
             for i in shown:
-                _end_label(ax, x[i], vals[i], format_number(vals[i], s), s, txt_col, horizontal, (y_hi - y_lo) * 0.02)
-    if s['yr_callout'] and hl in d["Year"].tolist():
+                _end_label(ax, x[i], vals[i], text(i), s, txt_col, horizontal, (y_hi - y_lo) * 0.02)
+    if s['yr_callout'] and hl in d["Year"].tolist() and late > 0:
         i = is_hl.index(True)
         text = rank_text(full, s, hl)
         if text:
             if horizontal:  # Past the end of the bar (and its value label)
                 _callout(ax, text, (vals[i], x[i]), s, txt_col, ha="left", va="center",
-                         offset=(12 + (s['value_sz'] * 3.5 if s['show_values'] else 0), 0))
+                         offset=(12 + (s['value_sz'] * 3.5 if s['show_values'] else 0), 0), alpha=late)
             else:  # Above the bar's own value label when those are on
                 _callout(ax, text, (x[i], vals[i]), s, txt_col,
-                         offset=(0, 30 + (s['value_sz'] * 1.8 if s['show_values'] else 0)))
+                         offset=(0, 30 + (s['value_sz'] * 1.8 if s['show_values'] else 0)), alpha=late)
     mode = s.get('x_label_every', "Auto")
     fit = None
     if numeric_years:

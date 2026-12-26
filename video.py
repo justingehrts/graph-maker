@@ -11,7 +11,8 @@ import motion
 FPS = 30000 / 1001
 FPS_ARG = "30000/1001"
 STYLES = {"Bar": ["Grow (staggered)", "Grow (together)", "Wipe"], "Line": ["Draw on", "Wipe"],
-          "Running Total vs Normal": ["Draw on", "Wipe"], "Range Bars": ["Grow", "Wipe"]}
+          "Running Total vs Normal": ["Draw on", "Wipe"], "Range Bars": ["Grow", "Wipe"],
+          "Year Ranking": ["Grow", "Wipe"]}
 ALL_STYLES = ["Grow (staggered)", "Grow (together)", "Draw on", "Grow", "Wipe"]
 
 
@@ -47,11 +48,19 @@ def plan(chart_type, style, seconds):
     return out
 
 
-def frame_settings(s, style, p, counter_alpha, counter=True, snap=False):
-    """Chart settings for one frame: raw white RGBA with the reveal at progress `p`."""
+def frame_settings(s, style, p, counter_alpha, counter=True, snap=False, pos=None):
+    """Chart settings for one frame: raw white RGBA with the reveal at progress `p`. `pos` is the plot area to hold
+    (see `final_position`), so nothing shifts when a late label or call-out would have changed the layout."""
     shown = motion.ease_out(p) if style == "Wipe" else p  # (the other reveals ease themselves)
     anim = dict(style=style, p=shown, counter=counter, snap=snap, counter_alpha=counter_alpha)
-    return dict(s, _anim=anim, _raw=True)
+    return dict(s, _anim=anim, _raw=True, _pos=pos)
+
+
+def final_position(df, s, txt_col, style, counter=True, snap=False):
+    """Where the plot sits in the finished chart: every frame is drawn in that same place."""
+    out = []
+    charts.render(df, dict(frame_settings(s, style, 1.0, 1.0, counter, snap), _pos_out=out), txt_col)
+    return out[-1]
 
 
 def render_video(df, s, txt_col, style, seconds, counter=True, snap=False, progress=None):
@@ -62,6 +71,7 @@ def render_video(df, s, txt_col, style, seconds, counter=True, snap=False, progr
         raise RuntimeError("ffmpeg isn't available, so the video can't be made.")
     frames = plan(s['chart_type'], style, seconds)
     w, h = int(s['width']), int(s['height'])
+    pos = final_position(df, s, txt_col, style, counter, snap)
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "reveal.mp4")
         cmd = [exe, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}",
@@ -73,7 +83,7 @@ def render_video(df, s, txt_col, style, seconds, counter=True, snap=False, progr
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             for k, (p, alpha) in enumerate(frames):
-                raw, _ = charts.render(df, frame_settings(s, style, p, alpha, counter, snap), txt_col)
+                raw, _ = charts.render(df, frame_settings(s, style, p, alpha, counter, snap, pos), txt_col)
                 proc.stdin.write(raw)
                 if progress: progress((k + 1) / len(frames))
             proc.stdin.close()
