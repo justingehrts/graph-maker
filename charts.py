@@ -1156,14 +1156,19 @@ def render_legend(df, s, txt_col):
         return None
     if txt_col not in TEXT_COLORS.values():
         txt_col = PALETTE["WI Navy"]
-    size = s.get('legend_sz', 28)
+    size = s.get('legend_sz', 23)
     fp = _font('label').copy()
     fp.set_size(size)
     dpi = 100
     px = size * dpi / 72  # One "em" in pixels
-    sw_w, sw_h, text_gap, entry_gap, row_h, pad = px * 1.5, px * 0.8, px * 0.45, px * 1.4, px * 1.9, 4
+    # Proportions measured from the legend bar on the Max graphics (22 px capitals, 44 px swatches, 55 px rows)
+    sw_w, sw_h, text_gap, entry_gap, row_h, pad = px * 1.4, px * 1.1, px * 0.62, px * 1.9, px * 1.7, 4
+    thick = px * 0.22  # Line swatches
+    pts = lambda v: v * 72 / dpi
     fig = plt.figure(figsize=(1, 1), dpi=dpi)
     renderer = FigureCanvasAgg(fig).get_renderer()
+    if s.get('legend_caps', True):
+        for it in items: it['label'] = it['label'].upper()
     widths = [sw_w + text_gap + renderer.get_text_width_height_descent(it['label'], fp, False)[0] for it in items]
     limit = max(s['width'], max(widths) + 2 * pad)
     rows, x = [[]], pad
@@ -1191,12 +1196,12 @@ def render_legend(df, s, txt_col):
                 else:
                     ax.add_patch(Rectangle((x0, cy - sw_h / 2), sw_w, sw_h, color=color, alpha=it['alpha'], linewidth=0))
             elif kind in ("line", "dash"):
-                ax.plot([x0, x1], [cy, cy], color=solid(color), linewidth=px * 0.16, solid_capstyle="butt",
+                ax.plot([x0, x1], [cy, cy], color=solid(color), linewidth=pts(thick), solid_capstyle="butt",
                         linestyle=(0, (2.2, 1.2)) if kind == "dash" else "-")
             elif kind == "tick":
-                ax.add_patch(Rectangle((x0 + sw_w / 2 - 3, cy - px * 0.45), 6, px * 0.9, color=solid(color), linewidth=0))
+                ax.add_patch(Rectangle((x0 + sw_w / 2 - thick / 2, cy - sw_h / 2), thick, sw_h, color=solid(color), linewidth=0))
             else:  # A dot or star, as drawn on the chart: outlined in WI Navy
-                ax.plot([x0 + sw_w / 2], [cy], marker="*" if kind == "star" else "o", markersize=px * (0.55 if kind == "star" else 0.42),
+                ax.plot([x0 + sw_w / 2], [cy], marker="*" if kind == "star" else "o", markersize=pts(px * (1.0 if kind == "star" else 0.8)),
                         markerfacecolor=solid(color), markeredgecolor=PALETTE["WI Navy"], markeredgewidth=2, linestyle="none")
             t = ax.text(x1 + text_gap, cy, it['label'], color=txt_col, fontproperties=fp, va="center_baseline", ha="left")
             t.set_path_effects([pe.withStroke(linewidth=AXIS_BOLD * size, foreground=txt_col)])

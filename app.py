@@ -11,6 +11,7 @@ import acis
 import charts
 import data_io as dio
 import iem
+import preview
 from palette import BAR_PALETTE, CHART_PALETTE, DOT_PALETTE, GRADIENTS, TEXT_COLORS, GRID_PALETTE, snap_settings
 
 st.set_page_config(page_title="Max Graph Maker", page_icon="📊", layout="wide")
@@ -27,7 +28,8 @@ state_defaults = {
     'line_width': 8, 'marker_size': 15, 'marker_symbol': 'Circle',
     'x_rot': 0, 'x_label_every': "Auto", 'x_label_strip': "All labels", 'strip_idxs': [], 'x_label_split': "Off",
     'y_show': True, 'note_text': "", 'note_sz': 26,
-    'legend_sz': 28, **{f"leg_{i}": "" for i in charts.LEGEND_IDS},  # The legend's text size and any wording typed over the defaults
+    'legend_sz': 23, 'legend_caps': True,  # About the size and style of the legend bar on the Max graphics
+    **{f"leg_{i}": "" for i in charts.LEGEND_IDS},  # Any legend wording typed over the defaults
     'value_kind': "Number",  # "Date": values are days of the year (e.g. last 80° day by year), shown as "Oct 18"
     'num_decimals': "Auto", 'num_prefix': "", 'num_suffix': "", 'num_thousands': False, 'axis_units': False,
     'grid_show': True, 'grid_color': '#022E67', 'grid_alpha': 0.6, 'grid_width': 0.8, 'grid_style': "Solid",
@@ -212,6 +214,10 @@ def render_chart(df, s, txt_col):
 @st.cache_data(max_entries=20, show_spinner=False)
 def render_legend(df, s, txt_col):
     return charts.render_legend(df, s, txt_col)
+
+@st.cache_data(max_entries=10, show_spinner=False)
+def render_max_preview(chart_png, legend_png):
+    return preview.max_preview(chart_png, legend_png)
 
 # --- 3. CALLBACKS ---
 def set_preset_color(target_key, color_hex):
@@ -1132,6 +1138,7 @@ with right:
                 st.divider()
                 st.markdown("Legend")
                 st.slider("Legend text size", *RANGES['legend_sz'], key='legend_sz')
+                st.checkbox("All capitals", key='legend_caps', help="The legend bar on Max graphics is in capitals.")
                 for it in legend_now:
                     st.text_input(it['default'], key=f"leg_{it['id']}", max_chars=40, placeholder=it['default'],
                                   help="Type new wording for this entry, or leave blank for the default.")
@@ -1201,7 +1208,8 @@ txt_col = TEXT_COLORS["WI Navy"]  # Max's backgrounds are white
 st.html("<style>.st-key-panel_type, .st-key-panel_data, .st-key-panel_settings, .st-key-panel_table "
         "{ background: #FFFFFF; } [data-testid='stMainBlockContainer'] { padding-top: 3.75rem; max-width: 1600px; } "
         "[data-testid='stFileUploaderDropzone'] { padding: 0.4rem 0.6rem; min-height: 0; } "
-        "[data-testid='stFileUploaderDropzoneInstructions'] small { display: none; }</style>")
+        "[data-testid='stFileUploaderDropzoneInstructions'] small { display: none; } "
+        ".st-key-max_preview [data-testid='stImage'] { background: none; padding: 0; }</style>")
 st.markdown("""<style> [data-testid="stImage"] { background-color: white; border-radius: 10px; padding: 20px; } </style>""", unsafe_allow_html=True)
 
 # --- 7. PREVIEW & EXPORT ---
@@ -1237,6 +1245,14 @@ with preview_box:
         st.caption("Legend: its own transparent PNG, not part of the chart. Edit its wording in the Labels tab.")
         st.download_button("Download legend PNG", data=legend_png, file_name=f"legend_{datetime.now().strftime('%H%M%S')}.png",
                            mime="image/png")
+    st.checkbox("Preview in a Max graphic", key='max_preview_on',
+                help="Shows the chart and legend on the blue backplate under the banner, roughly as they sit on air. "
+                     "The banner says SAMPLE PREVIEW. For checking sizes and spacing only; it isn't exported.")
+    if st.session_state.max_preview_on:
+        with st.container(key="max_preview"):
+            st.image(render_max_preview(png_bytes, legend_png), width="stretch")
+        st.caption("A sample frame (1920 × 1080). The chart sits at the panel's position and the legend in its bar "
+                   "below, as on the Max graphics. Placement is approximate.")
 
 # Download and Save in the top bar (filled now that the chart is drawn)
 with top_png:

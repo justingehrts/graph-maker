@@ -685,3 +685,14 @@ def test_opens_at_full_screen_size():
     at = new()
     assert (at.session_state.width, at.session_state.height) == (1744, 648)
     assert at.session_state.value_sz == 36  # On-air value labels are big
+
+
+def test_max_preview_toggle_and_legend_capitals():
+    at = new(chart_type="Record & Normal Band")
+    assert widget(at, "checkbox", "Preview in a Max graphic").value is False
+    widget(at, "checkbox", "Preview in a Max graphic").set_value(True).run()
+    assert problems(at) == [] and any("sample frame" in c.value for c in at.caption)
+    assert widget(at, "checkbox", "All capitals").value is True
+    widget(at, "checkbox", "All capitals").set_value(False).run()
+    assert at.session_state.legend_caps is False and problems(at) == []
+    assert at.session_state.legend_sz == 23  # About the size of the legend bar on air
