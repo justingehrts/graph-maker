@@ -689,8 +689,8 @@ def test_opens_at_full_screen_size():
 
 def test_max_preview_toggle_and_legend_capitals():
     at = new(chart_type="Record & Normal Band")
-    assert widget(at, "checkbox", "Preview in a Max graphic").value is False
-    widget(at, "checkbox", "Preview in a Max graphic").set_value(True).run()
+    assert widget(at, "checkbox", "What would this look like in a Max graphic?").value is False
+    widget(at, "checkbox", "What would this look like in a Max graphic?").set_value(True).run()
     assert problems(at) == [] and any("sample frame" in c.value for c in at.caption)
     assert widget(at, "checkbox", "All capitals").value is True
     widget(at, "checkbox", "All capitals").set_value(False).run()

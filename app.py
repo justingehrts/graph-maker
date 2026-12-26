@@ -1245,7 +1245,7 @@ with preview_box:
         st.caption("Legend: its own transparent PNG, not part of the chart. Edit its wording in the Labels tab.")
         st.download_button("Download legend PNG", data=legend_png, file_name=f"legend_{datetime.now().strftime('%H%M%S')}.png",
                            mime="image/png")
-    st.checkbox("Preview in a Max graphic", key='max_preview_on',
+    st.checkbox("What would this look like in a Max graphic?", key='max_preview_on',
                 help="Shows the chart and legend on the blue backplate under the banner, roughly as they sit on air. "
                      "The banner says SAMPLE PREVIEW. For checking sizes and spacing only; it isn't exported.")
     if st.session_state.max_preview_on:
