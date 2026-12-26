@@ -24,6 +24,7 @@ from matplotlib.ticker import FixedLocator, MaxNLocator
 from data_io import DATE_REF_YEAR, format_number, round_day
 from iem import ordinal, rank_of, record_counts
 from palette import PALETTE, TEXT_COLORS, contrast_text, gradient_stops, solid
+import motion
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GRID_STYLES = {"Solid": "-", "Dashed": "--", "Dotted": ":"}
@@ -335,8 +336,18 @@ def _finish(fig, ax, s, txt_col, y_lo, y_hi, zero_line=True, horizontal=False, f
         txt.set_position((ax.get_position().x0, txt.get_position()[1]))
     for tick in ax.get_xticklabels() + ax.get_yticklabels():  # Bold formatting on the axis text
         tick.set_path_effects([pe.withStroke(linewidth=AXIS_BOLD * tick.get_fontsize(), foreground=tick.get_color())])
+    anim = s.get('_anim')
+    if anim and anim['style'] == "Wipe":  # Everything drawn on the plot is uncovered from left to right
+        clip = Rectangle((0, 0), anim['p'], 1, transform=ax.transAxes)
+        for art in [*ax.patches, *ax.lines, *ax.collections, *ax.texts, *ax.images]:
+            if art.get_gid() == "strip": continue
+            art.set_clip_path(clip); art.set_clip_on(True)
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", transparent=True)
+    if s.get('_raw'):  # A video frame: raw RGBA on solid white, as it sits on the white panel
+        fig.patch.set_alpha(1); fig.patch.set_facecolor("white")
+        fig.savefig(buf, format="rgba", facecolor="white", transparent=False)
+    else:
+        fig.savefig(buf, format="png", transparent=True)
     plt.close(fig)
     return buf.getvalue()
 
@@ -392,7 +403,7 @@ def _label_strip(fig, ax, pad_pt, chosen=None):
         spans = [(a - 0.5, b - a + 1, ax.get_xaxis_transform()) for a, b in runs]
     for left, width, tf in spans:
         ax.add_patch(Rectangle((left, -frac), width, frac, transform=tf, clip_on=False, color=STRIP_COLOR,
-                               linewidth=0, zorder=0.2))
+                               linewidth=0, zorder=0.2, gid="strip"))
 
 
 DATE_EVERY = {"Every day": 1, "Every 2nd day": 2, "Every 3rd day": 3, "Every 5th day": 5, "Every week": 7,
@@ -552,6 +563,26 @@ def _make_room(picked, keep, step):
     return sorted((picked - near) | keep)
 
 
+def _precision(values):
+    """Fewest decimals (up to 3) that show every value exactly, so a counting-up number ends on the real one."""
+    for d in range(4):
+        if all(abs(round(v, d) - v) < 1e-9 for v in values if v is not None and np.isfinite(v)):
+            return d
+    return 3
+
+
+def _grown(values, anim, order):
+    """Bar lengths part-way through the Grow reveal: bars start one after another (left to right, with `order`
+    listing them in the order they land, highlighted ones last) and each eases out to its full length."""
+    n, spread = len(order), 0.0 if anim['style'] == "Grow (together)" else 0.5
+    rank = {i: r for r, i in enumerate(order)}
+    out = []
+    for i, v in enumerate(values):
+        start = rank[i] * spread / (n - 1) if n > 1 else 0.0
+        out.append(v * motion.ease_out(motion.local(anim['p'], start, 1 - spread)) if v is not None and np.isfinite(v) else v)
+    return out
+
+
 def render_basic(df, s, txt_col):
     fig, ax = _new_figure(s)
     labels = df["Label"].tolist()
@@ -566,33 +597,55 @@ def render_basic(df, s, txt_col):
     for i in marked:
         c1[i] = s['highlight_color']
 
-    y_lo, y_hi = _axis_range(*y_limits(v1 + v2, _start_zero(s)), s)
+    y_lo, y_hi = _axis_range(*y_limits(v1 + v2, _start_zero(s)), s)  # (the axis is always the full chart's)
+    anim = s.get('_anim')
+    full_v1, full_v2 = v1, v2
+    digits = _precision(full_v1 + full_v2)
+    if anim and s['chart_type'] == "Bar" and anim['style'].startswith("Grow"):
+        order = [i for i in range(len(v1)) if i not in marked] + marked  # The highlighted bars land last
+        v1, v2 = _grown(v1, anim, order), _grown(v2, anim, order)
+    shown = lambda v: round(v, digits) if anim else v
     horizontal = s['chart_type'] == "Bar" and s['bar_orient'] == "Horizontal"
     if s['chart_type'] == "Bar":
         width_val = max(0.1, 0.8 - s['bar_gap'])  # Hard floor applied
         c2 = [s['last_c2']] * len(v2)
         if v2:
-            bars = [(_bar(ax, horizontal, [i - width_val/4 for i in x], v1, c1, width_val/2), c1),
-                    (_bar(ax, horizontal, [i + width_val/4 for i in x], v2, c2, width_val/2), c2)]
+            bars = [(_bar(ax, horizontal, [i - width_val/4 for i in x], v1, c1, width_val/2), c1, full_v1),
+                    (_bar(ax, horizontal, [i + width_val/4 for i in x], v2, c2, width_val/2), c2, full_v2)]
         else:
-            bars = [(_bar(ax, horizontal, x, v1, c1, width_val), c1)]
+            bars = [(_bar(ax, horizontal, x, v1, c1, width_val), c1, full_v1)]
         if s['show_values']:
-            for r, colors in bars:
-                _bar_labels(ax, r.patches, [format_number(v, s) for v in r.datavalues], colors, s, txt_col,
-                            horizontal, y_hi - y_lo)
+            for r, colors, full in bars:
+                # (a bar that hasn't started growing has no label yet)
+                texts = ["" if anim and v == 0 and f != 0 else format_number(shown(v), s) for v, f in zip(r.datavalues, full)]
+                _bar_labels(ax, r.patches, texts, colors, s, txt_col, horizontal, y_hi - y_lo)
     else:
         m_sym = MARKERS[s['marker_symbol']]
         series = [(v1, solid(s['last_c1']), [solid(c) for c in c1])] + (
             [(v2, solid(s['last_c2']), [solid(s['last_c2'])] * len(v2))] if v2 else [])
+        # Draw on: the line runs left to right, each point appearing as the line reaches it
+        reach = (len(x) - 1) * motion.ease_in_out(anim['p']) if anim and anim['style'] == "Draw on" else None
         for vals, line_color, marker_colors in series:
-            ax.plot(x, vals, color=line_color, linewidth=s['line_width'], zorder=2)
-            ax.scatter(x, vals, color=marker_colors, s=s['marker_size']**2, marker=m_sym, zorder=3)
+            if reach is None:
+                ax.plot(x, vals, color=line_color, linewidth=s['line_width'], zorder=2)
+                ax.scatter(x, vals, color=marker_colors, s=s['marker_size']**2, marker=m_sym, zorder=3)
+            else:
+                done = [i for i in x if i <= reach]
+                xs, ys = [x[i] for i in done], [vals[i] for i in done]
+                if done and done[-1] < len(x) - 1 and np.isfinite(vals[done[-1]]) and np.isfinite(vals[done[-1] + 1]):
+                    f = reach - done[-1]  # The line's tip, between two points
+                    xs.append(done[-1] + f); ys.append(vals[done[-1]] + f * (vals[done[-1] + 1] - vals[done[-1]]))
+                ax.plot(xs, ys, color=line_color, linewidth=s['line_width'], zorder=2)
+                ax.scatter(done, ys[:len(done)], color=[marker_colors[i] for i in done], s=s['marker_size']**2,
+                           marker=m_sym, zorder=3)
             if s['show_values']:
                 offset = (y_hi - y_lo) * 0.03
                 for i, v in enumerate(vals):
+                    if reach is not None and i > reach: break
+                    fade = 1.0 if reach is None else motion.clamp((reach - i) / 0.6)  # Labels fade in after the line passes
                     # Labels sit above positive points and below negative ones
                     ax.text(i, v + offset if v >= 0 else v - offset, format_number(v, s), ha='center',
-                            va='bottom' if v >= 0 else 'top', zorder=5, **label_kw)
+                            va='bottom' if v >= 0 else 'top', zorder=5, alpha=fade, **label_kw)
 
     kept = sorted(set(marked) | {i for i in _chosen_strip(s) if i < len(labels)})  # These labels are always shown
     shown_labels = [_split_label(t) for t in labels] if s.get('x_label_split', "Off") != "Off" and not horizontal else labels
@@ -622,6 +675,36 @@ def _optional(df, col):
     return vals if vals.notna().any() else None
 
 
+def _draw_on_total(ax, dates, obs, norm, s, txt_col, reveal):
+    """This year's running total drawing on, a dot riding its tip and (with `counter`) the date, running total and
+    normal fixed at the top left, as in the Reel editor's data stories."""
+    xs, ys = mdates.date2num(dates), obs.to_numpy()
+    good = np.where(np.isfinite(ys))[0]
+    if not len(good): return
+    first, last = good[0], good[-1]
+    u = first + (last - first) * motion.ease_in_out(reveal['p'])  # Fractional position along the days
+    k = min(int(u), last)
+    f = u - k
+    tip_x = xs[k] + f * (xs[k + 1] - xs[k]) if k < last else xs[k]
+    tip_y = ys[k] + f * (ys[k + 1] - ys[k]) if k < last else ys[k]
+    ax.plot([*xs[first:k + 1], tip_x], [*ys[first:k + 1], tip_y], color=s['rt_obs_color'], linewidth=s['line_width'],
+            zorder=4, solid_capstyle="round")
+    ax.scatter([tip_x], [tip_y], s=(s['line_width'] * 2.6) ** 2, color=s['rt_obs_color'], edgecolors=PALETTE["WI Navy"],
+               linewidths=2, zorder=5, clip_on=False)
+    if not reveal.get('counter'): return
+    nearest = min(int(round(u)), last)
+    value = round(ys[nearest] if reveal.get('snap') else tip_y, _precision(ys[good]))  # Ends on the real number
+    day = dates.iloc[nearest]
+    kw = dict(xycoords="axes fraction", textcoords="offset points", ha="left", va="top", zorder=6,
+              color=txt_col, fontproperties=_font("data"), alpha=reveal['counter_alpha'])
+    size = s['value_sz']
+    ax.annotate(f"{day:%b} {day.day}".upper(), xy=(0.012, 0.985), xytext=(0, 0), fontsize=size * 0.62, **kw)
+    ax.annotate(format_number(value, s), xy=(0.012, 0.985), xytext=(0, -size * 0.95), fontsize=size * 1.7, **kw)
+    if np.isfinite(norm.iloc[nearest]):
+        ax.annotate(f"Average: {format_number(norm.iloc[nearest], s)}", xy=(0.012, 0.985), xytext=(0, -size * 2.95),
+                    fontsize=size * 0.62, **kw)
+
+
 def render_running_total(df, s, txt_col):
     fig, ax = _new_figure(s)
     dates, obs, norm = running_series(df, s)
@@ -645,8 +728,17 @@ def render_running_total(df, s, txt_col):
                         alpha=s['rt_fill_alpha'], linewidth=0, zorder=2)
         ax.fill_between(dates, obs, norm, where=both & (obs < norm), interpolate=True, color=s['rt_deficit_color'],
                         alpha=s['rt_fill_alpha'], linewidth=0, zorder=2)
-    ax.plot(dates, obs, color=s['rt_obs_color'], linewidth=lw, zorder=4, solid_capstyle="round")
+    anim = s.get('_anim')
+    reveal = anim if anim and anim['style'] == "Draw on" else None
+    if reveal is None:
+        ax.plot(dates, obs, color=s['rt_obs_color'], linewidth=lw, zorder=4, solid_capstyle="round")
+    else:
+        _draw_on_total(ax, dates, obs, norm, s, txt_col, reveal)
     y_lo, y_hi = _axis_range(*y_limits(values, s['y_start_zero']), s)
+    if reveal and reveal.get('counter'):  # Room for the counter at the top left: the lines there stay under 62% of the axis
+        early = max((float(np.nanmax(a.to_numpy()[:max(2, int(len(a) * 0.55))])) for a in
+                     [obs, norm, *[v for v in (rmax, rmin) if v is not None]] if a.notna().any()), default=y_lo)
+        if early > y_lo + 0.62 * (y_hi - y_lo): y_hi = y_lo + (early - y_lo) / 0.62
     if s['rt_callout'] and obs.last_valid_index() is not None:
         i = obs.last_valid_index()
         dep = obs[i] - norm[i]

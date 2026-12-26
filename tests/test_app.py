@@ -696,3 +696,25 @@ def test_max_preview_toggle_and_legend_capitals():
     widget(at, "checkbox", "All capitals").set_value(False).run()
     assert at.session_state.legend_caps is False and problems(at) == []
     assert at.session_state.legend_sz == 23  # About the size of the legend bar on air
+
+
+def test_make_mp4_for_the_chart_and_flag_it_when_the_chart_changes():
+    at = new(width=320, height=180, vid_seconds=1.0)
+    assert widget(at, "selectbox", "Reveal").value == "Grow (staggered)"  # The first reveal that suits bars
+    widget(at, "button", "Make MP4").click().run()
+    made = at.session_state.video
+    assert made["data"][4:8] == b"ftyp" and problems(at) == []
+    assert not any("changed since the last video" in c.value for c in at.caption)
+    widget(at, "slider", "Seconds of motion").set_value(2.0).run()
+    assert any("changed since the last video" in c.value for c in at.caption)
+
+
+def test_reveal_choices_follow_the_chart_type():
+    at = new(chart_type="Line")
+    assert widget(at, "selectbox", "Reveal").value == "Draw on" and widget(at, "selectbox", "Reveal").options == ["Draw on", "Wipe"]
+    at = new(chart_type="Running Total vs Normal")
+    assert [c for c in at.checkbox if c.label.startswith("Counter at the top left")]
+    widget(at, "selectbox", "Reveal").set_value("Wipe").run()
+    assert not [c for c in at.checkbox if c.label.startswith("Counter at the top left")] and problems(at) == []
+    set_chart(at, "Bar")
+    assert widget(at, "selectbox", "Reveal").value == "Wipe" and problems(at) == []

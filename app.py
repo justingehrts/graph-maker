@@ -12,6 +12,7 @@ import charts
 import data_io as dio
 import iem
 import preview
+import video
 from palette import BAR_PALETTE, CHART_PALETTE, DOT_PALETTE, GRADIENTS, TEXT_COLORS, GRID_PALETTE, snap_settings
 
 st.set_page_config(page_title="Max Graph Maker", page_icon="📊", layout="wide")
@@ -28,6 +29,7 @@ state_defaults = {
     'line_width': 8, 'marker_size': 15, 'marker_symbol': 'Circle',
     'x_rot': 0, 'x_label_every': "Auto", 'x_label_strip': "All labels", 'strip_idxs': [], 'x_label_split': "Off",
     'y_show': True, 'note_text': "", 'note_sz': 26,
+    'vid_style': "Auto", 'vid_seconds': 3.0, 'vid_counter': True, 'vid_snap': False,  # The MP4 reveal
     'legend_sz': 23, 'legend_caps': True,  # About the size and style of the legend bar on the Max graphics
     **{f"leg_{i}": "" for i in charts.LEGEND_IDS},  # Any legend wording typed over the defaults
     'value_kind': "Number",  # "Date": values are days of the year (e.g. last 80° day by year), shown as "Oct 18"
@@ -134,13 +136,13 @@ CHOICES = {'chart_type': dio.CHART_TYPES, 'marker_symbol': MARKER_SYMBOLS,
            'rg_source': ["Freeze seasons", "Monthly totals"], 'rg_mvar': ["Snowfall", "Rain"],
            'rg_mperiod': list(MONTH_SETS), 'rg_mmonth': MONTHS,
            'value_pos': ["End", "Inside"], 'x_label_strip': ["All labels", "None", "Only chosen labels"],
-           'x_label_split': ["Off", "Split at the first space"]}
+           'x_label_split': ["Off", "Split at the first space"], 'vid_style': ["Auto", *video.ALL_STYLES]}
 RANGES = {
     'width': (100, 7680), 'height': (100, 7680), 'x_sz': (10, 100), 'y_sz': (10, 100),
     'value_sz': (5, 80), 'line_width': (1, 25), 'marker_size': (1, 50), 'x_rot': (-90, 90),
     'bar_gap': (0.0, 0.9), 'y_step': (0.01, 1e9), 'grid_alpha': (0.0, 1.0), 'grid_width': (0.5, 8.0),
     'rt_fill_alpha': (0.0, 1.0), 'rt_env_alpha': (0.0, 1.0), 'rb_band_alpha': (0.0, 1.0), 'rb_normal_alpha': (0.0, 1.0), 'rb_record_line_w': (0.5, 8.0), 'yr_top_n': (0, 500),
-    'rg_last_n': (0, 500), 'rg_track_alpha': (0.1, 1.0), 'rg_ndots': (0, 5), 'note_sz': (10, 100), 'legend_sz': (10, 100),
+    'rg_last_n': (0, 500), 'rg_track_alpha': (0.1, 1.0), 'rg_ndots': (0, 5), 'note_sz': (10, 100), 'legend_sz': (10, 100), 'vid_seconds': (1.0, 10.0),
 }
 COLOR_KEYS = ['last_c1', 'last_c2', 'highlight_color', 'grid_color', 'rt_obs_color', 'rt_norm_color',
               'rt_env_color', 'rt_high_color', 'rt_low_color', 'rt_surplus_color', 'rt_deficit_color',
@@ -214,6 +216,10 @@ def render_chart(df, s, txt_col):
 @st.cache_data(max_entries=20, show_spinner=False)
 def render_legend(df, s, txt_col):
     return charts.render_legend(df, s, txt_col)
+
+def make_video(df, s, txt_col, style, seconds, counter, snap, bar):
+    """The reveal as MP4 bytes, with a progress bar while the frames are drawn."""
+    return video.render_video(df, s, txt_col, style, seconds, counter=counter, snap=snap, progress=bar.progress)
 
 @st.cache_data(max_entries=10, show_spinner=False)
 def render_max_preview(chart_png, legend_png):
@@ -1253,6 +1259,44 @@ with preview_box:
             st.image(render_max_preview(png_bytes, legend_png), width="stretch")
         st.caption("A sample frame (1920 × 1080). The chart sits at the panel's position and the legend in its bar "
                    "below, as on the Max graphics. Placement is approximate.")
+    with st.expander("Video (MP4): the chart revealing on"):
+        styles = video.styles_for(settings['chart_type'])
+        if st.session_state.vid_style not in styles:
+            st.session_state.vid_style = styles[0]
+        vc = st.columns(2)
+        vc[0].selectbox("Reveal", styles, key='vid_style',
+                        help="How the data comes on. A wipe works for every chart; bars can grow and lines can draw on.")
+        vc[1].slider("Seconds of motion", *RANGES['vid_seconds'], step=0.5, key='vid_seconds',
+                     help="After a short pause on the finished background. The clip ends as soon as the chart is complete.")
+        is_total = settings['chart_type'] == "Running Total vs Normal" and st.session_state.vid_style == "Draw on"
+        if is_total:
+            st.checkbox("Counter at the top left (date, running total, average)", key='vid_counter')
+            if st.session_state.vid_counter:
+                st.checkbox("Counter jumps day to day (only real values)", key='vid_snap',
+                            help="Off: the number runs smoothly with the line. On: it shows each day's real total.")
+        sig = hash((df_clean.to_csv(), json.dumps(settings, sort_keys=True, default=str), st.session_state.vid_style,
+                    st.session_state.vid_seconds, st.session_state.vid_counter, st.session_state.vid_snap))
+        st.caption(f"{settings['width']} × {settings['height']} px, 29.97 fps, H.264, on solid white (like the chart's panel in "
+                   f"Max). About {len(video.plan(settings['chart_type'], st.session_state.vid_style, st.session_state.vid_seconds))} frames.")
+        if st.button("Make MP4", key='make_video', type="primary", disabled=not video.ffmpeg_exe()):
+            bar = st.progress(0.0, text="Drawing frames…")
+            try:
+                st.session_state.video = dict(sig=sig, data=make_video(
+                    df_clean, settings, txt_col, st.session_state.vid_style, st.session_state.vid_seconds,
+                    is_total and st.session_state.vid_counter, st.session_state.vid_snap, bar))
+            except RuntimeError as e:
+                st.session_state.video = None
+                st.error(str(e))
+            bar.empty()
+        if not video.ffmpeg_exe():
+            st.caption("⚠️ ffmpeg isn't available here, so videos can't be made.")
+        made = st.session_state.get('video')
+        if made and made['sig'] == sig:
+            st.video(made['data'], format="video/mp4")
+            st.download_button("Download MP4", data=made['data'], file_name=f"reveal_{datetime.now().strftime('%H%M%S')}.mp4",
+                               mime="video/mp4")
+        elif made:
+            st.caption("The chart or these settings changed since the last video. Make it again.")
 
 # Download and Save in the top bar (filled now that the chart is drawn)
 with top_png:
