@@ -81,9 +81,9 @@ def test_every_setting_change_applies_first_time():
 def test_canvas_size_presets():
     at = new()
     widget(at, "button", "Partial screen").click().run()
-    assert (at.session_state.width, at.session_state.height) == (1352, 649)
+    assert (at.session_state.width, at.session_state.height) == (1352, 648)
     widget(at, "button", "Full screen").click().run()
-    assert (at.session_state.width, at.session_state.height) == (1744, 649)
+    assert (at.session_state.width, at.session_state.height) == (1744, 648)
     assert problems(at) == []
 
 

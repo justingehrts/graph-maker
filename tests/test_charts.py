@@ -377,7 +377,7 @@ def test_range_bars_normal_tick_and_dots(monkeypatch, orient, mode):
     assert len(off.lines) == len(plain.lines) and not [t for t in off.texts if t.get_text().startswith("Normal")]
 
 
-@pytest.mark.parametrize("size", [(1920, 1080), (1352, 649), (1744, 649)])
+@pytest.mark.parametrize("size", [(1920, 1080), (1352, 648), (1744, 648)])
 @pytest.mark.parametrize("pos", ["On the line", "Above the bar"])
 def test_range_bar_labels_do_not_overlap(monkeypatch, size, pos):
     """Labels stay clear of each other and of the year dots: a row's "Normal" label of the year labels under the row
@@ -426,7 +426,7 @@ def test_range_bars_with_a_zero_floor(monkeypatch, orient):
         return real(fig, ax, *a, **k)
     monkeypatch.setattr(charts, "_finish", finish)
     draw("Range Bars", df, value_kind="Number", rg_orient=orient, rg_labels="Ends", rg_dot_years="2024, 2025",
-         num_suffix='"', num_decimals="1", y_start_zero=True, rg_avg_lines=False, width=1352, height=649)  # A real size
+         num_suffix='"', num_decimals="1", y_start_zero=True, rg_avg_lines=False, width=1352, height=648)  # A real size
     assert seen["limits"][0] == 0  # Not -5
     zero = seen["boxes"]['0.0"']
     axis = seen["axis"]
